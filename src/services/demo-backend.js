@@ -12,7 +12,6 @@ import {
 
 const KEY = 'sx-demo-v1';
 const SESSION_KEY = 'sx-demo-session';
-export const DEMO_PASSWORD = 'demo1234';
 export const DEMO_INVITE = 'DEMO2026';
 
 let state = null;
@@ -65,14 +64,14 @@ function seed() {
   const today = kstParts().date;
   const s = { ...DEFAULT_SETTINGS, status: 'open', startDate: addDays(today, -2), endDate: addDays(today, 4), currentDay: null };
   state = {
-    version: 1, settings: s,
+    version: 2, settings: s,
     cards: DEFAULT_CARDS.map((c) => ({ ...c, isActive: true })),
     classrooms: { demo: { id: 'demo', name: '데모 학급 (예시 데이터)', inviteCode: DEMO_INVITE, isActive: true, isDemo: true, createdAt: now() } },
     users: {}, profiles: {}, companies: {}, holdings: {}, trades: [], ticks: [], ledger: [],
     days: {}, offers: {}, votes: {}, actions: {}, dailyStats: {}, events: [], adminLogs: [], roster: {},
   };
   const mkUser = (uid, email, nickname, role = 'student') => {
-    state.users[uid] = { uid, email, password: DEMO_PASSWORD, provider: 'password' };
+    state.users[uid] = { uid, email, provider: 'google' };
     state.profiles[uid] = {
       id: uid, nickname, email, role, classroomId: 'demo', isDemo: true,
       cash: role === 'admin' ? 0 : s.initialCash, initialCash: role === 'admin' ? 0 : s.initialCash,
@@ -311,7 +310,7 @@ export const demoBackend = {
 
   async init() {
     state = load();
-    if (!state || state.version !== 1) seed();
+    if (!state || state.version !== 2) seed();
     runScheduler();
     setInterval(runScheduler, 30000);
     currentUid = readSession();
@@ -325,36 +324,29 @@ export const demoBackend = {
     return () => authListeners.delete(cb);
   },
 
-  async signInEmail(email, password, remember) {
+  /** 데모 계정 바로 로그인(실제 서비스에서는 Google 로그인만 사용) */
+  async signInDemo(email, remember) {
     await delay();
     const u = Object.values(state.users).find((x) => x.email === String(email).trim().toLowerCase());
-    if (!u || u.password !== password) throw err('unauthenticated', '이메일 또는 비밀번호가 올바르지 않습니다.');
+    if (!u) throw err('not-found', '데모 계정을 찾을 수 없습니다.');
     if (state.profiles[u.uid]?.suspended) throw err('permission-denied', '정지된 계정입니다. 관리자에게 문의하세요.');
     setSession(u.uid, remember);
   },
 
-  async signUpEmail({ email, password, nickname, inviteCode, remember }) {
+  /**
+   * 데모: Google 로그인을 흉내 낸다. 처음 보는 계정이면 가입 마무리(닉네임·초대 코드) 단계로 이어진다.
+   * demoEmail을 주면 그 이메일의 가상 Google 계정으로 로그인한다(테스트용).
+   */
+  async signInGoogle(remember, demoEmail) {
     await delay();
-    email = String(email).trim().toLowerCase();
-    if (Object.values(state.users).some((x) => x.email === email)) throw err('already-exists', '이미 가입된 이메일입니다.');
-    const cls = Object.values(state.classrooms).find((c) => c.inviteCode === String(inviteCode).trim().toUpperCase() && c.isActive);
-    if (!cls) throw err('invalid-argument', '유효하지 않거나 비활성화된 초대 코드입니다.');
-    const uid = nid('u');
-    state.users[uid] = { uid, email, password, provider: 'password' };
-    createProfile(uid, email, nickname, cls);
-    commit();
-    setSession(uid, remember);
-  },
-
-  async signInGoogle(remember) {
-    await delay();
-    // 데모: 가상의 Google 계정으로 로그인 흐름을 재현한다.
-    let u = Object.values(state.users).find((x) => x.provider === 'google');
+    const email = String(demoEmail || `google.user${Object.keys(state.users).length + 1}@gmail.example`).toLowerCase();
+    let u = Object.values(state.users).find((x) => x.email === email);
     if (!u) {
       const uid = nid('g');
-      u = state.users[uid] = { uid, email: 'google.demo@gmail.example', provider: 'google' };
+      u = state.users[uid] = { uid, email, provider: 'google' };
       save();
     }
+    if (state.profiles[u.uid]?.suspended) throw err('permission-denied', '정지된 계정입니다. 관리자에게 문의하세요.');
     setSession(u.uid, remember);
   },
 

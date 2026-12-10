@@ -23,6 +23,11 @@ const ts = () => FieldValue.serverTimestamp();
 // ───────────────────────── 가입 완료(프로필 생성 + 초기 자금 1회 지급) ─────────────────────────
 export const registerProfile = onCall(handle(async (req) => {
   const uid = requireAuth(req);
+  // 이 서비스는 Google 로그인만 허용한다(에뮬레이터 테스트에서는 이메일 계정도 허용).
+  const provider = req.auth.token?.firebase?.sign_in_provider;
+  if (provider !== 'google.com' && process.env.FUNCTIONS_EMULATOR !== 'true') {
+    throw new MarketError('permission-denied', 'Google 계정으로만 가입할 수 있습니다.');
+  }
   await ensureBootstrap();
   const user = await auth.getUser(uid);
   const email = (user.email || '').toLowerCase();

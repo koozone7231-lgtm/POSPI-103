@@ -1,9 +1,3 @@
-export function validateEmail(v) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v).trim()) ? null : '올바른 이메일 주소를 입력하세요.';
-}
-export function validatePassword(v) {
-  return String(v).length >= 6 ? null : '비밀번호는 6자 이상이어야 합니다.';
-}
 export function validateNickname(v) {
   const s = String(v).trim();
   if (s.length < 1 || s.length > 20) return '닉네임은 1~20자로 입력하세요.';

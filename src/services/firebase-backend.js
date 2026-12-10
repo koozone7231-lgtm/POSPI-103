@@ -5,9 +5,8 @@
  */
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup,
-  signInWithRedirect, getRedirectResult, GoogleAuthProvider, setPersistence, browserLocalPersistence,
-  browserSessionPersistence, signOut as fbSignOut, connectAuthEmulator, deleteUser,
+  getAuth, onAuthStateChanged, signInWithPopup, signInWithRedirect, getRedirectResult, GoogleAuthProvider,
+  setPersistence, browserLocalPersistence, browserSessionPersistence, signOut as fbSignOut, connectAuthEmulator,
 } from 'firebase/auth';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, doc, collection,
@@ -36,12 +35,8 @@ const tsMs = (t) => (t?.toMillis ? t.toMillis() : typeof t === 'number' ? t : Da
 
 function authError(e) {
   const map = {
-    'auth/invalid-credential': '이메일 또는 비밀번호가 올바르지 않습니다.',
-    'auth/wrong-password': '이메일 또는 비밀번호가 올바르지 않습니다.',
-    'auth/user-not-found': '이메일 또는 비밀번호가 올바르지 않습니다.',
-    'auth/email-already-in-use': '이미 가입된 이메일입니다.',
-    'auth/weak-password': '비밀번호는 6자 이상이어야 합니다.',
-    'auth/invalid-email': '올바른 이메일 주소를 입력하세요.',
+    'auth/cancelled-popup-request': 'Google 로그인 창이 닫혔습니다.',
+    'auth/operation-not-allowed': 'Google 로그인이 Firebase에서 사용 설정되어 있지 않습니다. 관리자에게 문의하세요.',
     'auth/user-disabled': '정지된 계정입니다. 관리자에게 문의하세요.',
     'auth/popup-closed-by-user': 'Google 로그인 창이 닫혔습니다.',
     'auth/too-many-requests': '시도가 너무 많습니다. 잠시 후 다시 시도하세요.',
@@ -85,31 +80,8 @@ export const firebaseBackend = {
     return onAuthStateChanged(auth, async (user) => {
       if (!user) { classroomId = null; isAdmin = false; cb(null); return; }
       try { await refreshClaims(user); } catch { /* 오프라인 */ }
-      cb({ uid: user.uid, email: user.email, provider: user.providerData[0]?.providerId === 'google.com' ? 'google' : 'password', displayName: user.displayName });
+      cb({ uid: user.uid, email: user.email, provider: 'google', displayName: user.displayName });
     });
-  },
-
-  async signInEmail(email, password, remember) {
-    try {
-      await applyPersistence(remember);
-      await signInWithEmailAndPassword(auth, email.trim(), password);
-    } catch (e) { throw authError(e); }
-  },
-
-  async signUpEmail({ email, password, nickname, inviteCode, remember }) {
-    let cred;
-    try {
-      await applyPersistence(remember);
-      cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    } catch (e) { throw authError(e); }
-    try {
-      await callable('registerProfile')({ nickname, inviteCode });
-      await refreshClaims(cred.user);
-    } catch (e) {
-      // 초대 코드 오류 등으로 프로필 생성에 실패하면 방금 만든 계정을 지워 재가입할 수 있게 한다.
-      await deleteUser(cred.user).catch(() => fbSignOut(auth));
-      throw e;
-    }
   },
 
   async signInGoogle(remember) {

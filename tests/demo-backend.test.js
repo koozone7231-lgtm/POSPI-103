@@ -22,14 +22,18 @@ const codeOf = async (p) => { try { await p; return 'ok'; } catch (e) { return e
 const supplyOk = (c) => c.founderShares + c.investorShares + c.exchangeShares === c.totalShares;
 const newStudent = async (email) => {
   D.setSession(null);
-  await api.signUpEmail({ email, password: 'pass1234', nickname: email.split('@')[0], inviteCode: 'DEMO2026', remember: false });
+  await api.signInGoogle(false, email);
+  await api.completeProfile({ nickname: email.split('@')[0], inviteCode: 'DEMO2026' });
   return Object.values(D.state.users).find((u) => u.email === email).uid;
 };
 
-test('가입: 초대 코드 필수, 초기 자금 1회 지급', async () => {
+test('Google 첫 로그인: 프로필 없음 → 초대 코드 필수, 초기 자금 1회 지급', async () => {
   fresh();
   D.setSession(null);
-  assert.equal(await codeOf(api.signUpEmail({ email: 'x@a.kr', password: 'pass1234', nickname: 'x', inviteCode: 'WRONG' })), 'invalid-argument');
+  await api.signInGoogle(false, 'x@a.kr');
+  assert.equal(await api.getMyProfile(), null);
+  assert.equal(await codeOf(api.completeProfile({ nickname: 'x', inviteCode: 'WRONG' })), 'invalid-argument');
+  assert.equal(await api.getMyProfile(), null);
   const uid = await newStudent('n1@a.kr');
   assert.equal(D.state.profiles[uid].cash, 100000);
   await api.completeProfile({ nickname: 'again', inviteCode: 'DEMO2026' }); // 다시 호출해도

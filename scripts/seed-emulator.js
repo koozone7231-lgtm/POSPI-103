@@ -1,25 +1,25 @@
 /**
  * 예시 데이터 생성(Firebase 에뮬레이터 전용)
- *   1) firebase emulators:start
- *   2) npm run seed:emulator
- * 예시 학급(isDemo: true)과 예시 학생·스타트업을 만듭니다. 예시 학급은 실제 학급과 데이터가 섞이지 않으며
- * 예시 학생은 실제 학급의 투자 순위에 포함되지 않습니다.
+ *   1) functions/.env.local 에 ADMIN_EMAILS=admin@demo.local 작성
+ *   2) npm run emulators      3) npm run seed:emulator      4) npm run dev (VITE_USE_EMULATORS=true)
+ *
+ * 예시 학급(isDemo: true), 예시 스타트업 4개, 학생 명단(roster)을 만듭니다.
+ * 앱에서 "Google 계정으로 로그인" → 에뮬레이터 창에서 "Add new account"로 student1@demo.local 같은
+ * 이메일을 입력해 로그인하고 초대 코드 DEMO2026을 입력하면, 명단에 따라 닉네임과 창업팀이 자동 배정됩니다.
+ * 예시 학급의 데이터는 실제 학급과 섞이지 않으며 예시 학생은 실제 학급의 순위에 포함되지 않습니다.
  */
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { getAuth } from 'firebase-admin/auth';
-import { DEFAULT_SETTINGS, DEFAULT_CARDS, newCompany, splitFounderShares } from '../functions/src/engine.js';
+import { DEFAULT_SETTINGS, DEFAULT_CARDS, newCompany } from '../functions/src/engine.js';
 
 process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8080';
-process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9099';
-if (!process.argv.includes('--emulator-only-ok') && !/^(127\.0\.0\.1|localhost)/.test(process.env.FIRESTORE_EMULATOR_HOST)) {
+if (!/^(127\.0\.0\.1|localhost)/.test(process.env.FIRESTORE_EMULATOR_HOST)) {
   console.error('에뮬레이터에서만 실행할 수 있습니다.');
   process.exit(1);
 }
 
 initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-startup-exchange' });
 const db = getFirestore();
-const auth = getAuth();
 const ts = FieldValue.serverTimestamp();
 
 const TEAMS = [
@@ -29,34 +29,26 @@ const TEAMS = [
   { name: '메디온', ticker: 'MDON', sector: '헬스케어', description: '청소년 수면 데이터를 분석하는 웨어러블 기업입니다.', team: ['서지민', '신하준', '권다은', '황준서', '안소율'] },
 ];
 
-async function user(email, nickname, classroomId, role = 'student') {
-  let u;
-  try { u = await auth.getUserByEmail(email); } catch { u = await auth.createUser({ email, password: 'demo1234', displayName: nickname }); }
-  const cash = role === 'admin' ? 0 : DEFAULT_SETTINGS.initialCash;
-  await db.doc(`profiles/${u.uid}`).set({ nickname, email, role, classroomId, isDemo: true, cash, initialCash: cash, realizedPnl: 0, suspended: false, tradeCount: null, companyId: null, createdAt: ts });
-  await db.doc(`publicProfiles/${u.uid}`).set({ nickname, classroomId, isDemo: true, role, companyId: null });
-  if (role !== 'admin') await db.doc(`ledger/grant_${u.uid}`).set({ userId: u.uid, delta: cash, balanceAfter: cash, reason: 'initial_grant', classroomId, createdAt: ts });
-  await auth.setCustomUserClaims(u.uid, role === 'admin' ? { admin: true, classroomId } : { classroomId });
-  return u.uid;
-}
-
 await db.doc('settings/market').set({ ...DEFAULT_SETTINGS, currentDay: null, updatedAt: ts });
 for (const c of DEFAULT_CARDS) await db.doc(`cards/${c.id}`).set({ ...c, isActive: true });
 await db.doc('classrooms/demo').set({ name: '예시 학급', inviteCode: 'DEMO2026', isActive: true, isDemo: true, createdAt: ts });
-await user('admin@demo.local', '관리자(교사)', null, 'admin');
 let n = 1;
 for (const t of TEAMS) {
-  const ref = db.collection('companies').doc(`demo_${t.ticker.toLowerCase()}`);
+  const id = `demo_${t.ticker.toLowerCase()}`;
   const company = newCompany({ ...t, classroomId: 'demo', isDemo: true, status: 'approved' }, DEFAULT_SETTINGS);
-  const uids = [];
-  for (const nick of t.team) { uids.push(await user(`student${n}@demo.local`, nick, 'demo')); n += 1; }
-  const shares = splitFounderShares(company.founderShares, uids.length);
-  company.founders = uids.map((u, i) => ({ uid: u, nickname: t.team[i], shares: shares[i] }));
-  company.founderUids = uids;
-  await ref.set({ ...company, createdAt: ts, updatedAt: ts });
-  for (const u of uids) { await db.doc(`profiles/${u}`).update({ companyId: ref.id }); await db.doc(`publicProfiles/${u}`).update({ companyId: ref.id }); }
-  await db.collection('ticks').add({ companyId: ref.id, classroomId: 'demo', price: company.currentPrice, reason: 'init', createdAt: ts });
+  await db.doc(`companies/${id}`).set({ ...company, createdAt: ts, updatedAt: ts });
+  await db.collection('ticks').add({ companyId: id, classroomId: 'demo', price: company.currentPrice, reason: 'init', createdAt: ts });
+  for (const nickname of t.team) {
+    const email = `student${n}@demo.local`;
+    await db.doc(`roster/demo_${encodeURIComponent(email)}`).set({ classroomId: 'demo', email, nickname, companyTicker: t.ticker, createdAt: ts });
+    n += 1;
+  }
 }
-console.log('예시 데이터 생성 완료: 관리자 admin@demo.local / 학생 student1~17@demo.local (비밀번호 demo1234), 초대 코드 DEMO2026');
-console.log('관리자 페이지에서 시장 시작일·종료일을 정하고 "시장 개장"을 누르세요.');
+for (const nickname of ['송태윤', '문지우']) {
+  const email = `student${n}@demo.local`;
+  await db.doc(`roster/demo_${encodeURIComponent(email)}`).set({ classroomId: 'demo', email, nickname, companyTicker: null, createdAt: ts });
+  n += 1;
+}
+console.log(`예시 데이터 생성 완료: 학급 초대 코드 DEMO2026, 명단 student1~${n - 1}@demo.local`);
+console.log('관리자: functions/.env.local 의 ADMIN_EMAILS 이메일(예: admin@demo.local)로 Google 로그인하세요.');
 process.exit(0);

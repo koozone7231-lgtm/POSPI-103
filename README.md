@@ -5,7 +5,7 @@
 고등학교 진로 프로젝트용 **실시간 스타트업 모의 주식시장**입니다. 약 31명의 학생이 4~5명 창업팀으로 스타트업을 운영하면서, 7일 동안 서로의 회사 주식을 사고팔고, 매일 배정되는 경영 카드를 투표로 골라 회사를 키웁니다.
 
 - 프론트엔드: HTML5 · CSS3 · Vanilla JavaScript · Vite · Chart.js · Lucide Icons
-- 백엔드: **Firebase** — Authentication(이메일/비밀번호 + Google), Cloud Firestore(실시간 구독), Cloud Functions 2세대(거래·투표·관리자 처리), Cloud Scheduler(매분 자동 처리)
+- 백엔드: **Firebase** — Authentication(**Google 로그인 전용**), Cloud Firestore(실시간 구독), Cloud Functions 2세대(거래·투표·관리자 처리), Cloud Scheduler(매분 자동 처리)
 - 모든 화면은 한국어, PC와 모바일(하단 내비게이션) 지원
 
 ---
@@ -22,8 +22,8 @@ npm run dev        # http://localhost:5173
 `.env`가 비어 있으면 **로컬 데모 모드**로 실행되고, 화면 상단에 노란 배너로 표시됩니다.
 
 - 데이터는 이 브라우저(localStorage)에만 저장됩니다. **다른 사용자와의 실시간 거래는 불가능**합니다(같은 브라우저의 다른 탭끼리만 동기화).
-- 로그인 화면의 데모 계정을 눌러 바로 체험할 수 있습니다. 비밀번호 `demo1234`, 학급 초대 코드 `DEMO2026`.
-  - `admin@demo.local` 관리자(교사), `student1~17@demo.local` 창업팀 학생, `student18~19@demo.local` 투자자
+- 로그인 화면의 데모 계정을 눌러 바로 체험할 수 있습니다(관리자, 창업팀 학생, 투자자).
+- "Google 계정으로 로그인"을 누르면 가상의 새 Google 계정으로 로그인해 첫 가입 단계(닉네임 + 초대 코드 `DEMO2026`)를 체험합니다.
 - 데모의 거래·투표·스케줄 규칙은 실제 서버와 **같은 엔진 코드**(`functions/src/engine.js`)를 사용합니다.
 - Firebase가 설정된 상태에서도 주소 뒤에 `?demo`를 붙이면 데모 모드로 열 수 있습니다.
 
@@ -36,7 +36,7 @@ npm run dev        # http://localhost:5173
 1. [Firebase 콘솔](https://console.firebase.google.com)에서 프로젝트를 만듭니다.
 2. **요금제를 Blaze(종량제)로 변경**합니다. Cloud Functions 배포와 예약 실행(Cloud Scheduler)에 필요합니다. 31명 규모는 대부분 무료 사용량 안에서 운영되지만, 결제 수단 등록이 필요하므로 학교·담당 선생님과 먼저 상의하세요. 예산 알림을 설정해 두는 것을 권장합니다.
 3. **Firestore Database**를 만듭니다. 위치는 `asia-northeast3 (서울)`을 권장합니다.
-4. **Authentication → 로그인 방법**에서 `이메일/비밀번호`와 `Google`을 사용 설정합니다.
+4. **Authentication → 로그인 방법**에서 `Google`만 사용 설정합니다(이메일/비밀번호는 꺼 둡니다). 서버도 Google 계정이 아닌 가입 요청을 거부합니다.
 5. **Authentication → 설정 → 승인된 도메인**에 실제 접속 주소(예: `프로젝트ID.web.app`)를 추가합니다.
 6. **프로젝트 설정 → 일반 → 내 앱**에서 웹 앱을 추가하고 SDK 구성 값을 복사합니다.
 
@@ -48,7 +48,7 @@ cp functions/.env.example functions/.env   # ADMIN_EMAILS 에 교사 이메일 �
 ```
 
 - `.env`에는 웹용 공개 구성 값만 넣습니다. **서비스 계정 키(비공개 키)는 절대 브라우저 코드나 `.env`에 넣지 마세요.** 서버 권한은 Cloud Functions 안에서만 사용됩니다.
-- `ADMIN_EMAILS`에 적힌 이메일로 가입·로그인한 계정은 자동으로 관리자가 됩니다(초대 코드 없이 가입 가능).
+- `ADMIN_EMAILS`에 적힌 Google 계정으로 로그인하면 자동으로 관리자가 됩니다(초대 코드 없이 가입 가능).
 
 ### 3. 배포
 
@@ -73,9 +73,9 @@ npm run deploy                # 빌드 → Hosting, Functions, Firestore 규칙�
 
 ### 4. 운영 순서 (교사용)
 
-1. `ADMIN_EMAILS`의 계정으로 가입 → 관리자 메뉴가 보입니다.
+1. `ADMIN_EMAILS`의 Google 계정으로 로그인 → 관리자 메뉴가 보입니다.
 2. **학급·회원** 탭에서 학급을 만들고 초대 코드를 학생에게 알려 줍니다.
-3. **CSV로 학생·팀 가져오기**: `email,nickname,ticker,companyName,sector,description` 형식. 학생이 그 이메일로 가입(또는 Google 로그인)하면 닉네임과 창업팀이 자동 배정됩니다.
+3. **CSV로 학생·팀 가져오기**: `email,nickname,ticker,companyName,sector,description` 형식(email은 학생의 Google 계정). 학생이 그 계정으로 처음 로그인하면 닉네임과 창업팀이 자동 배정됩니다.
 4. **기업 관리** 탭에서 기업 정보(로고 URL, 소개 등)를 다듬고 창업자를 확인한 뒤 **승인**합니다.
 5. **시장 설정** 탭에서 시작일·종료일과 규칙을 확인합니다.
 6. 시작일이 되면 자동 개장되며, **시장 운영** 탭에서 개장·일시 정지·재개·폐장, 투표 일시 정지, 공지, 초기화(확인 문구 입력 필요)를 할 수 있습니다.
@@ -101,6 +101,12 @@ npm run deploy                # 빌드 → Hosting, Functions, Firestore 규칙�
 > 참고: 초기 주가 10,000원·발행 100주 설정에서는 1회 최대 5주(50,000원)까지 살 수 있고, 기업당 거래 가능한 물량은 80주입니다.
 
 ---
+
+## 로그인
+
+- **Google 계정 로그인만** 제공합니다. 처음 로그인한 학생은 닉네임과 학급 초대 코드를 한 번 입력하면 가입이 끝나고 초기 자금이 지급됩니다.
+- **로그인 상태 유지**를 체크하면 브라우저를 닫아도 로그인이 유지되고, 해제하면 탭을 닫을 때 로그아웃됩니다(공용 컴퓨터용).
+- 팝업이 막히는 환경(일부 모바일 인앱 브라우저)에서는 자동으로 리디렉션 방식으로 로그인합니다.
 
 ## 보안과 동시성
 
@@ -173,4 +179,4 @@ npm run test:emulator    # Firebase 에뮬레이터 통합 테스트 (firebase-t
 13. 연결 끊김·재연결(`tests/realtime.test.js`) · 14. 경영 결과 중복 실행 방지
 그 외 초대 코드 검증, 초기 자금 중복 지급 방지, 관리자 권한, 보안 규칙(직접 쓰기·타인 정보 읽기 차단)
 
-로컬 에뮬레이터로 앱 전체를 실행하려면 `.env`에 `VITE_USE_EMULATORS=true`와 아무 `VITE_FIREBASE_API_KEY`/`VITE_FIREBASE_PROJECT_ID=demo-startup-exchange`를 넣고 `npm run emulators`, `npm run seed:emulator`, `npm run dev`를 차례로 실행합니다.
+로컬 에뮬레이터로 앱 전체를 실행하려면 `.env`에 `VITE_USE_EMULATORS=true`, 아무 `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID=demo-startup-exchange`를 넣고, `functions/.env.local`에 `ADMIN_EMAILS=admin@demo.local`을 넣은 뒤 `npm run emulators`, `npm run seed:emulator`, `npm run dev`를 차례로 실행합니다. 에뮬레이터의 Google 로그인 창에서 `student1@demo.local` 같은 이메일로 계정을 추가하면 예시 명단대로 창업팀이 배정됩니다. (통합 테스트는 에뮬레이터에서만 이메일 계정을 사용합니다.)

@@ -139,7 +139,6 @@ function route() {
 
 async function onUser(user) {
   store.user = user;
-  if (user && store.pendingSignup) return; // 가입 처리 중(프로필 생성 후 onDone에서 다시 호출)
   if (!user) {
     stopRealtime();
     if (cleanupPage) cleanupPage();
