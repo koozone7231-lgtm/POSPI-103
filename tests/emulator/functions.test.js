@@ -1,0 +1,233 @@
+/**
+ * Firebase 에뮬레이터 통합 테스트 (실제 Cloud Functions + Firestore 트랜잭션 + 보안 규칙)
+ * 실행: npm run test:emulator   (Java 11+ 필요, firebase-tools 설치 필요)
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { readFileSync } from 'node:fs';
+import { doc, getDoc, setDoc, updateDoc, addDoc, collection } from 'firebase/firestore';
+
+const PROJECT = process.env.GCLOUD_PROJECT || 'demo-startup-exchange';
+const REGION = 'asia-northeast3';
+const AUTH = `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST || '127.0.0.1:9099'}`;
+const FN = `http://127.0.0.1:5001/${PROJECT}/${REGION}`;
+
+initializeApp({ projectId: PROJECT });
+const db = getFirestore();
+const auth = getAuth();
+
+async function signUp(email, password = 'pass1234') {
+  const r = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }),
+  });
+  const j = await r.json();
+  if (!j.idToken) throw new Error(JSON.stringify(j));
+  return { uid: j.localId, email, password };
+}
+async function token(u) {
+  const r = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: u.email, password: u.password, returnSecureToken: true }),
+  });
+  return (await r.json()).idToken;
+}
+async function call(u, name, data = {}) {
+  const r = await fetch(`${FN}/${name}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(u ? { Authorization: `Bearer ${await token(u)}` } : {}) },
+    body: JSON.stringify({ data }),
+  });
+  const j = await r.json();
+  if (j.error) { const e = new Error(j.error.message); e.code = String(j.error.status || '').toLowerCase().replace(/_/g, '-'); throw e; }
+  return j.result;
+}
+const codeOf = async (p) => { try { await p; return 'ok'; } catch (e) { return e.code; } };
+const company = async (id) => (await db.doc(`companies/${id}`).get()).data();
+const profile = async (uid) => (await db.doc(`profiles/${uid}`).get()).data();
+
+const ctx = {};
+
+test('준비: 관리자·학급·학생·기업 생성 및 개장', async () => {
+  const admin = await signUp('admin@test.local');
+  await db.doc(`profiles/${admin.uid}`).set({ nickname: '선생님', email: admin.email, role: 'admin', classroomId: null, cash: 0, initialCash: 0, realizedPnl: 0, suspended: false });
+  await auth.setCustomUserClaims(admin.uid, { admin: true, classroomId: null });
+  ctx.admin = admin;
+
+  const cls = await call(admin, 'admin', { action: 'createClassroom', name: '1학년 3반' });
+  ctx.invite = cls.inviteCode;
+  ctx.classroomId = cls.id;
+
+  // 잘못된 초대 코드
+  const bad = await signUp('bad@test.local');
+  assert.equal(await codeOf(call(bad, 'registerProfile', { nickname: 'bad', inviteCode: 'NOPE99' })), 'invalid-argument');
+
+  ctx.s = [];
+  for (let i = 1; i <= 8; i += 1) {
+    const u = await signUp(`s${i}@test.local`);
+    await call(u, 'registerProfile', { nickname: `학생${i}`, inviteCode: ctx.invite });
+    ctx.s.push(u);
+  }
+  // 중복 가입 요청 → 초기 자금 1회
+  await call(ctx.s[0], 'registerProfile', { nickname: '다시', inviteCode: ctx.invite });
+  assert.equal((await profile(ctx.s[0].uid)).cash, 100000);
+  assert.equal((await db.collection('ledger').where('userId', '==', ctx.s[0].uid).where('reason', '==', 'initial_grant').get()).size, 1);
+
+  // 학생은 관리자 기능 불가
+  assert.equal(await codeOf(call(ctx.s[0], 'admin', { action: 'setMarketStatus', status: 'open' })), 'permission-denied');
+
+  const a = await call(admin, 'admin', { action: 'upsertCompany', company: { classroomId: ctx.classroomId, name: '에이컴퍼니', ticker: 'ACOM', sector: '테크' } });
+  const b = await call(admin, 'admin', { action: 'upsertCompany', company: { classroomId: ctx.classroomId, name: '비랩스', ticker: 'BLAB', sector: '바이오' } });
+  ctx.A = a.id; ctx.B = b.id;
+  await call(admin, 'admin', { action: 'setFounders', companyId: ctx.A, uids: ctx.s.slice(0, 4).map((u) => u.uid) });
+  await call(admin, 'admin', { action: 'setFounders', companyId: ctx.B, uids: ctx.s.slice(4, 6).map((u) => u.uid) });
+  const ca = await company(ctx.A);
+  assert.deepEqual(ca.founders.map((f) => f.shares), [5, 5, 5, 5]);
+  assert.equal(ca.exchangeShares, 80);
+
+  await call(admin, 'admin', { action: 'setCompanyStatus', companyId: ctx.A, status: 'approved' });
+  await call(admin, 'admin', { action: 'setCompanyStatus', companyId: ctx.B, status: 'approved' });
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  await call(admin, 'admin', { action: 'updateSettings', patch: { startDate: today, endDate: '2099-12-31' } });
+  await call(admin, 'admin', { action: 'setMarketStatus', status: 'open' });
+  const s = (await db.doc('settings/market').get()).data();
+  assert.equal(s.status, 'open');
+  assert.equal(s.currentDay.date, today);
+  ctx.day = today;
+  const offer = (await db.doc(`offers/${ctx.A}_${today}`).get()).data();
+  assert.equal(offer.cards.length, 3);
+  assert.equal(new Set(offer.cards).size, 3);
+});
+
+test('시나리오 1: 두 사용자가 같은 기업 주식을 동시에 매수', async () => {
+  const [u7, u8] = [ctx.s[6], ctx.s[7]];
+  const before = await company(ctx.A);
+  const results = await Promise.all([
+    call(u7, 'placeTrade', { companyId: ctx.A, side: 'buy', quantity: 2 }),
+    call(u8, 'placeTrade', { companyId: ctx.A, side: 'buy', quantity: 2 }),
+    call(ctx.s[4], 'placeTrade', { companyId: ctx.A, side: 'buy', quantity: 1 }),
+  ]);
+  assert.equal(results.length, 3);
+  const after = await company(ctx.A);
+  assert.equal(after.exchangeShares, before.exchangeShares - 5);
+  assert.equal(after.investorShares, 5);
+  assert.equal(after.founderShares + after.investorShares + after.exchangeShares, 100);
+  // 체결가는 순차 처리된 결과여야 한다: 각 거래의 price는 이전 거래의 priceAfter
+  const trades = (await db.collection('trades').where('companyId', '==', ctx.A).get()).docs.map((d) => d.data());
+  const chain = new Set(trades.map((t) => t.price));
+  const afters = trades.map((t) => t.priceAfter);
+  assert.equal(trades.filter((t) => t.price === before.currentPrice).length, 1, '첫 거래만 시작가로 체결');
+  assert.equal(afters.filter((p) => chain.has(p)).length, 2, '나머지는 앞 거래의 거래 후 주가로 체결');
+  assert.equal(after.currentPrice, afters.find((p) => !chain.has(p)));
+  for (const t of trades) {
+    const p = await profile(t.userId);
+    const spent = trades.filter((x) => x.userId === t.userId).reduce((s, x) => s + x.amount + x.fee, 0);
+    assert.ok(Math.abs(p.cash - (100000 - spent)) < 0.01);
+  }
+  const ticks = await db.collection('ticks').where('companyId', '==', ctx.A).where('reason', '==', 'trade').get();
+  assert.equal(ticks.size, 3);
+});
+
+test('시나리오 2·3·4·5: 잔액 부족, 초과 매도, 하루 5회, 자기 회사', async () => {
+  const u = ctx.s[6];
+  await db.doc(`profiles/${u.uid}`).update({ cash: 1000 });
+  assert.equal(await codeOf(call(u, 'placeTrade', { companyId: ctx.B, side: 'buy', quantity: 1 })), 'failed-precondition');
+  await db.doc(`profiles/${u.uid}`).update({ cash: 100000 });
+  assert.equal(await codeOf(call(u, 'placeTrade', { companyId: ctx.A, side: 'sell', quantity: 3 })), 'failed-precondition');
+  // u는 이미 1회 거래. 4회 더 → 5회, 6번째 거부
+  for (let i = 0; i < 4; i += 1) await call(u, 'placeTrade', { companyId: ctx.B, side: 'buy', quantity: 1 });
+  assert.equal(await codeOf(call(u, 'placeTrade', { companyId: ctx.B, side: 'buy', quantity: 1 })), 'resource-exhausted');
+  assert.equal(await codeOf(call(ctx.s[0], 'placeTrade', { companyId: ctx.A, side: 'buy', quantity: 1 })), 'permission-denied');
+  assert.equal(await codeOf(call(ctx.s[7], 'placeTrade', { companyId: ctx.A, side: 'buy', quantity: 6 })), 'invalid-argument');
+});
+
+test('시나리오 6·7·9: 비창업자 투표 거부, 중복 투표·변경, 카드 고정', async () => {
+  const offer = (await db.doc(`offers/${ctx.A}_${ctx.day}`).get()).data();
+  const [c1, c2] = offer.cards;
+  assert.equal(await codeOf(call(ctx.s[6], 'castVote', { companyId: ctx.A, cardId: c1 })), 'permission-denied');
+  assert.equal(await codeOf(call(ctx.s[4], 'castVote', { companyId: ctx.A, cardId: c1 })), 'permission-denied');
+  await call(ctx.s[0], 'castVote', { companyId: ctx.A, cardId: c1 });
+  await call(ctx.s[0], 'castVote', { companyId: ctx.A, cardId: c1 });
+  await call(ctx.s[1], 'castVote', { companyId: ctx.A, cardId: c1 });
+  await call(ctx.s[2], 'castVote', { companyId: ctx.A, cardId: c2 });
+  await call(ctx.s[2], 'castVote', { companyId: ctx.A, cardId: c1 });
+  const o2 = (await db.doc(`offers/${ctx.A}_${ctx.day}`).get()).data();
+  assert.equal(o2.tally[c1], 3);
+  assert.equal(o2.tally[c2], 0);
+  assert.equal((await db.collection('votes').where('companyId', '==', ctx.A).where('dayId', '==', ctx.day).get()).size, 3);
+  // 같은 날 운영일 시작을 다시 실행해도 카드가 바뀌지 않는다
+  await call(ctx.admin, 'admin', { action: 'runDailyOpen', date: ctx.day });
+  assert.deepEqual((await db.doc(`offers/${ctx.A}_${ctx.day}`).get()).data().cards, offer.cards);
+  ctx.winner = c1;
+});
+
+test('시나리오 8·14: 마감 후 투표 거부, 결과 중복 실행 방지', async () => {
+  const before = await company(ctx.A);
+  await call(ctx.admin, 'admin', { action: 'runVoteClose' });
+  assert.equal(await codeOf(call(ctx.s[3], 'castVote', { companyId: ctx.A, cardId: ctx.winner })), 'failed-precondition');
+  const after = await company(ctx.A);
+  const card = (await db.doc(`cards/${ctx.winner}`).get()).data();
+  assert.equal(after.capital, before.capital - card.cost);
+  assert.equal(after.metrics[card.metric], 50 + card.effect);
+  assert.equal(after.cardUses[ctx.winner], 1);
+  await call(ctx.admin, 'admin', { action: 'runVoteClose' });
+  const again = await company(ctx.A);
+  assert.equal(again.capital, after.capital);
+  assert.equal(again.currentPrice, after.currentPrice);
+  assert.equal((await db.collection('actions').where('companyId', '==', ctx.A).get()).size, 1);
+  const actB = (await db.doc(`actions/${ctx.B}_${ctx.day}`).get()).data();
+  assert.equal(actB.status, 'skipped_no_votes');
+});
+
+test('시나리오 10·11: 최대 사용 카드·자금 부족 카드 제외', async () => {
+  await db.doc(`companies/${ctx.A}`).update({ cardUses: { rnd: 2, new_product: 2, marketing: 2, partnership: 2 } });
+  await db.doc(`companies/${ctx.B}`).update({ capital: 9000 });
+  const next = new Date(`${ctx.day}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 1);
+  ctx.day2 = next.toISOString().slice(0, 10);
+  await call(ctx.admin, 'admin', { action: 'runDailyOpen', date: ctx.day2 });
+  assert.deepEqual([...(await db.doc(`offers/${ctx.A}_${ctx.day2}`).get()).data().cards].sort(), ['cs', 'csr']);
+  assert.deepEqual((await db.doc(`offers/${ctx.B}_${ctx.day2}`).get()).data().cards, []);
+  // 새 운영일 → 거래 횟수 초기화
+  assert.equal(await codeOf(call(ctx.s[6], 'placeTrade', { companyId: ctx.B, side: 'buy', quantity: 1 })), 'ok');
+  // 투표 후 자금이 부족해지면 실행하지 않음
+  await call(ctx.s[0], 'castVote', { companyId: ctx.A, cardId: 'cs' });
+  await db.doc(`companies/${ctx.A}`).update({ capital: 0 });
+  await call(ctx.admin, 'admin', { action: 'runVoteClose' });
+  assert.equal((await db.doc(`actions/${ctx.A}_${ctx.day2}`).get()).data().status, 'skipped_funds');
+});
+
+test('시나리오 12: 폐장 후 거래 거부', async () => {
+  await call(ctx.admin, 'admin', { action: 'setMarketStatus', status: 'closed' });
+  assert.equal(await codeOf(call(ctx.s[7], 'placeTrade', { companyId: ctx.B, side: 'buy', quantity: 1 })), 'failed-precondition');
+  const logs = await db.collection('adminLogs').get();
+  assert.ok(logs.size > 5);
+});
+
+test('보안 규칙: 클라이언트는 잔액·보유·거래를 직접 쓰거나 남의 정보를 읽을 수 없다', async () => {
+  const env = await initializeTestEnvironment({
+    projectId: PROJECT,
+    firestore: { rules: readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8080 },
+  });
+  const me = ctx.s[6].uid;
+  const other = ctx.s[7].uid;
+  const cdb = env.authenticatedContext(me, { classroomId: ctx.classroomId }).firestore();
+  await assertSucceeds(getDoc(doc(cdb, 'profiles', me)));
+  await assertFails(getDoc(doc(cdb, 'profiles', other)));
+  await assertFails(updateDoc(doc(cdb, 'profiles', me), { cash: 99999999 }));
+  await assertFails(updateDoc(doc(cdb, 'profiles', me), { role: 'admin' }));
+  await assertFails(setDoc(doc(cdb, 'holdings', `${me}_${ctx.A}`), { userId: me, companyId: ctx.A, quantity: 80 }));
+  await assertFails(addDoc(collection(cdb, 'trades'), { userId: me, companyId: ctx.A }));
+  await assertFails(updateDoc(doc(cdb, 'companies', ctx.A), { currentPrice: 1 }));
+  await assertFails(setDoc(doc(cdb, 'actions', `${ctx.A}_x`), { status: 'executed' }));
+  await assertFails(getDoc(doc(cdb, 'holdings', `${other}_${ctx.B}`)));
+  await assertSucceeds(getDoc(doc(cdb, 'companies', ctx.A)));
+  await assertFails(getDoc(doc(cdb, 'offers', `${ctx.A}_${ctx.day}`))); // 비창업자
+  const founder = env.authenticatedContext(ctx.s[0].uid, { classroomId: ctx.classroomId }).firestore();
+  await assertSucceeds(getDoc(doc(founder, 'offers', `${ctx.A}_${ctx.day}`)));
+  await assertFails(getDoc(doc(cdb, 'adminLogs', 'x')));
+  const outsider = env.authenticatedContext('zzz', { classroomId: 'other' }).firestore();
+  await assertFails(getDoc(doc(outsider, 'companies', ctx.A)));
+  await env.cleanup();
+});
