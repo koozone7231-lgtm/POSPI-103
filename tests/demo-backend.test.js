@@ -7,6 +7,14 @@ globalThis.localStorage = mem();
 globalThis.sessionStorage = mem();
 globalThis.BroadcastChannel = undefined;
 
+// 시각 고정: 오늘(KST) 12:00. 실제 시각에 따라(예: 21시 투표 마감 이후) 결과가 달라지지 않도록 한다.
+const RealDate = Date;
+const FIXED = new RealDate(`${new RealDate(RealDate.now() + 9 * 3600e3).toISOString().slice(0, 10)}T12:00:00+09:00`).getTime();
+globalThis.Date = class extends RealDate {
+  constructor(...args) { super(...(args.length ? args : [FIXED])); }
+  static now() { return FIXED; }
+};
+
 const { demoBackend: api, __demoInternals: D } = await import('../src/services/demo-backend.js');
 const { kstParts } = await import('../functions/src/engine.js');
 
