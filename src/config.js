@@ -20,6 +20,7 @@ const forceDemo = typeof location !== 'undefined' && new URLSearchParams(locatio
 export const MODE = !forceDemo && firebaseConfig.apiKey && firebaseConfig.projectId ? 'firebase' : 'demo';
 
 export const APP = {
-  name: 'STARTUP EXCHANGE',
-  slogan: 'Build Companies. Trade Ideas. Shape the Market.',
+  name: 'POSPI 103',
+  subtitle: '스타트업 모의 주식시장',
+  slogan: '회사를 세우고, 아이디어에 투자하고, 시장을 움직이세요.',
 };

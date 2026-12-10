@@ -3,6 +3,7 @@ import { toast, toastError, withBusy } from '../components/notification.js';
 import { esc } from '../utils/format.js';
 import { validateNickname, validateInvite } from '../utils/validation.js';
 import { MODE, APP, allowedEmailDomain } from '../config.js';
+import { themeToggle } from '../utils/theme.js';
 
 const REMEMBER_KEY = 'sx-remember';
 const rememberDefault = () => localStorage.getItem(REMEMBER_KEY) !== 'false';
@@ -12,8 +13,9 @@ const googleSvg = `<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="
 function hero() {
   return `
     <section class="auth-hero">
-      <div class="brand"><span class="brand-mark">${icon('chart-line')}</span><span class="brand-text"><b>STARTUP</b> EXCHANGE</span></div>
-      <h1>${APP.slogan.replace('. ', '.<br/>')}</h1>
+      <div class="brand"><span class="brand-mark">${icon('chart-line')}</span><span class="brand-text">${APP.subtitle}</span></div>
+      <h1 class="hero-title">${APP.name}</h1>
+      <p class="hero-slogan">${APP.slogan}</p>
       <p>우리 반 스타트업에 투자하고, 내 회사를 키우고, 시장을 움직여 보세요. 7일 동안 운영되는 실시간 모의 주식시장입니다.</p>
       <ul class="hero-points">
         <li>${icon('candlestick-chart')}<span><b>실시간 거래</b> 친구들의 매수·매도가 즉시 주가에 반영됩니다</span></li>
@@ -49,6 +51,7 @@ export function renderLogin(root, { backend, complete = false, user = null, onDo
       <div class="auth-page">
         ${hero()}
         <section class="auth-panel">
+          <div class="auth-tools">${themeToggle(true)}</div>
           ${MODE === 'demo' ? `<div class="alert alert-info">${icon('info')}<div><b>로컬 데모 모드</b><br/>Firebase 설정이 없어 이 브라우저 안에서만 동작합니다. 다른 사용자와의 실시간 거래는 불가능하며, Google 로그인은 가상 계정으로 흉내 냅니다.</div></div>` : ''}
           ${complete ? completeForm(user) : `
             <div class="auth-welcome">

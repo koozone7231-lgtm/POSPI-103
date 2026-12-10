@@ -18,7 +18,7 @@ export function renderSidebar({ current, isAdmin, nickname, company }) {
     <aside class="sidebar" id="sidebar">
       <a href="#/" class="brand">
         <span class="brand-mark">${icon('chart-line')}</span>
-        <span class="brand-text"><b>STARTUP</b> EXCHANGE</span>
+        <span class="brand-text"><b>POSPI</b> 103</span>
       </a>
       <nav class="side-nav">
         ${items.map((n) => `

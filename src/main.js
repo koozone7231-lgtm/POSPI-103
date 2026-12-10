@@ -11,7 +11,8 @@ import { renderSidebar } from './components/sidebar.js';
 import { renderHeader, headerStatus, demoBanner } from './components/header.js';
 import { renderIcons, icon } from './components/icons.js';
 import { toast, toastError } from './components/notification.js';
-import { destroyCharts } from './components/stock-chart.js';
+import { destroyCharts, rethemeCharts } from './components/stock-chart.js';
+import { initTheme } from './utils/theme.js';
 import { money } from './utils/format.js';
 import { renderLogin } from './pages/login.js';
 import dashboard from './pages/dashboard.js';
@@ -169,8 +170,11 @@ async function onUser(user) {
   route();
 }
 
+initTheme();
+window.addEventListener('sx-theme', rethemeCharts);
+
 async function boot() {
-  app.innerHTML = `<div class="splash"><div class="brand-mark big">${icon('chart-line')}</div><p>STARTUP EXCHANGE 불러오는 중…</p></div>`;
+  app.innerHTML = `<div class="splash"><div class="brand-mark big">${icon('chart-line')}</div><p>POSPI 103 불러오는 중…</p></div>`;
   renderIcons();
   try {
     store.backend = await loadBackend();

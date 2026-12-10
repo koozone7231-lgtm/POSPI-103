@@ -5,6 +5,47 @@ import { price as fmtPrice } from '../utils/format.js';
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, Filler, Tooltip);
 
+/** 현재 테마(CSS 변수)에서 차트 색을 읽는다 */
+function palette() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (n) => cs.getPropertyValue(n).trim();
+  return {
+    up: v('--up') || '#16a34a', down: v('--down') || '#dc2626', grid: v('--chart-grid'), tick: v('--chart-tick'),
+    panel: v('--panel'), line: v('--line'), text: v('--text'), text2: v('--text-2'),
+  };
+}
+const alpha = (hex, a) => {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+function fillGradient(canvas, color) {
+  const g = canvas.getContext('2d').createLinearGradient(0, 0, 0, canvas.clientHeight || 260);
+  g.addColorStop(0, alpha(color, 0.25));
+  g.addColorStop(1, alpha(color, 0));
+  return g;
+}
+function themeOptions(chart, pal) {
+  const o = chart.options;
+  if (o.plugins?.tooltip) Object.assign(o.plugins.tooltip, { backgroundColor: pal.panel, borderColor: pal.line, titleColor: pal.text2, bodyColor: pal.text });
+  if (o.scales?.x?.grid && o.scales.x.display !== false) { o.scales.x.grid.color = pal.grid; o.scales.x.ticks.color = pal.tick; }
+  if (o.scales?.y?.grid && o.scales.y.display !== false) { o.scales.y.grid.color = pal.grid; o.scales.y.ticks.color = pal.tick; }
+}
+
+/** 테마가 바뀌면 화면의 모든 차트 색을 다시 칠한다 */
+export function rethemeCharts() {
+  const pal = palette();
+  Object.values(Chart.instances).forEach((c) => {
+    const ds = c.data.datasets[0];
+    if (!ds) return;
+    const color = ds._up === false ? pal.down : pal.up;
+    ds.borderColor = color;
+    if (ds.fill) ds.backgroundColor = fillGradient(c.canvas, color);
+    themeOptions(c, pal);
+    c.update('none');
+  });
+}
+
 const tfmt = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 const hfmt = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
 
@@ -42,16 +83,14 @@ export function drawPriceChart(canvas, points, { baseline = null, label = '주�
   const last = data[data.length - 1]?.y ?? 0;
   const ref = baseline ?? first;
   const up = last >= ref;
-  const color = up ? '#22c55e' : '#ef4444';
+  const pal = palette();
+  const color = up ? pal.up : pal.down;
   const spanMs = data.length > 1 ? data[data.length - 1].x - data[0].x : 0;
-
-  const ctx = canvas.getContext('2d');
-  const grad = ctx.createLinearGradient(0, 0, 0, canvas.clientHeight || 260);
-  grad.addColorStop(0, up ? 'rgba(34,197,94,0.28)' : 'rgba(239,68,68,0.28)');
-  grad.addColorStop(1, 'rgba(15,23,42,0)');
+  const grad = fillGradient(canvas, color);
 
   if (existing) {
     existing.data.datasets[0].data = data;
+    existing.data.datasets[0]._up = up;
     existing.data.datasets[0].borderColor = color;
     existing.data.datasets[0].backgroundColor = grad;
     existing.options.scales.x.ticks.callback = (v) => (spanMs > 86400000 ? tfmt : hfmt).format(new Date(v));
@@ -60,7 +99,7 @@ export function drawPriceChart(canvas, points, { baseline = null, label = '주�
   }
   return new Chart(canvas, {
     type: 'line',
-    data: { datasets: [{ label, data, borderColor: color, backgroundColor: grad, fill: true, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.15, stepped: false }] },
+    data: { datasets: [{ _up: up, label, data, borderColor: color, backgroundColor: grad, fill: true, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.15, stepped: false }] },
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -70,13 +109,13 @@ export function drawPriceChart(canvas, points, { baseline = null, label = '주�
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: '#0f172a', borderColor: '#1e293b', borderWidth: 1, titleColor: '#94a3b8', bodyColor: '#e2e8f0',
+          backgroundColor: pal.panel, borderColor: pal.line, borderWidth: 1, titleColor: pal.text2, bodyColor: pal.text,
           callbacks: { title: (items) => tfmt.format(new Date(items[0].parsed.x)), label: (item) => ` ${label} ${fmtPrice(item.parsed.y)}` },
         },
       },
       scales: {
-        x: { type: 'linear', grid: { color: 'rgba(148,163,184,0.06)' }, ticks: { color: '#64748b', maxTicksLimit: 6, callback: (v) => (spanMs > 86400000 ? tfmt : hfmt).format(new Date(v)) } },
-        y: { position: 'right', grid: { color: 'rgba(148,163,184,0.08)' }, ticks: { color: '#64748b', callback: (v) => fmtPrice(v) } },
+        x: { type: 'linear', grid: { color: pal.grid }, ticks: { color: pal.tick, maxTicksLimit: 6, callback: (v) => (spanMs > 86400000 ? tfmt : hfmt).format(new Date(v)) } },
+        y: { position: 'right', grid: { color: pal.grid }, ticks: { color: pal.tick, callback: (v) => fmtPrice(v) } },
       },
     },
   });
@@ -86,16 +125,17 @@ export function drawPriceChart(canvas, points, { baseline = null, label = '주�
 export function drawSparkline(canvas, values, up) {
   const existing = Chart.getChart(canvas);
   const data = values.map((v, i) => ({ x: i, y: v }));
-  const color = up ? '#22c55e' : '#ef4444';
+  const color = up ? palette().up : palette().down;
   if (existing) {
     existing.data.datasets[0].data = data;
+    existing.data.datasets[0]._up = up;
     existing.data.datasets[0].borderColor = color;
     existing.update('none');
     return existing;
   }
   return new Chart(canvas, {
     type: 'line',
-    data: { datasets: [{ data, borderColor: color, borderWidth: 1.5, pointRadius: 0, tension: 0.2 }] },
+    data: { datasets: [{ _up: up, data, borderColor: color, borderWidth: 1.5, pointRadius: 0, tension: 0.2 }] },
     options: {
       responsive: true, maintainAspectRatio: false, animation: false, parsing: false, events: [],
       plugins: { legend: { display: false }, tooltip: { enabled: false } },

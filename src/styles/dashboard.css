@@ -1,5 +1,5 @@
 .stat-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
-.stat { background: linear-gradient(180deg, var(--panel), #0d1527); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.stat { background: linear-gradient(180deg, var(--panel), var(--panel-grad)); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .stat small { color: var(--text-3); display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .stat small .ico { width: 15px; height: 15px; }
 .stat b { font-size: 21px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -22,19 +22,19 @@
 .mini-val { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
 
 .trade-feed { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
-.tf-row { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid rgba(30, 41, 59, 0.6); animation: flash 0.8s; }
+.tf-row { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--row-line); animation: flash 0.8s; }
 .tf-row:last-child { border-bottom: 0; }
 @keyframes flash { from { background: rgba(59, 130, 246, 0.15); } to { background: transparent; } }
 .tf-side { font-size: 11px; font-weight: 700; padding: 3px 7px; border-radius: 6px; flex-shrink: 0; }
-.tf-side.buy { background: var(--up-soft); color: #4ade80; }
-.tf-side.sell { background: var(--down-soft); color: #f87171; }
+.tf-side.buy { background: var(--up-soft); color: var(--up-text); }
+.tf-side.sell { background: var(--down-soft); color: var(--down-text); }
 .tf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tf-main small { color: var(--text-3); }
 .tf-price { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .tf-price small { color: var(--text-3); }
 
 .feed-list { display: flex; flex-direction: column; }
-.feed-item { display: flex; gap: 12px; padding: 12px 4px; border-bottom: 1px solid rgba(30, 41, 59, 0.6); align-items: flex-start; }
+.feed-item { display: flex; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--row-line); align-items: flex-start; }
 .feed-item:last-child { border-bottom: 0; }
 .feed-ico { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--panel-2); flex-shrink: 0; }
 .feed-ico.up { background: var(--up-soft); }
@@ -45,7 +45,7 @@
 .feed-notice { background: linear-gradient(90deg, rgba(245, 158, 11, 0.07), transparent); }
 
 .rank-list { display: flex; flex-direction: column; }
-.rank-row { display: flex; align-items: center; gap: 10px; padding: 10px 6px; border-bottom: 1px solid rgba(30, 41, 59, 0.6); border-radius: 8px; }
+.rank-row { display: flex; align-items: center; gap: 10px; padding: 10px 6px; border-bottom: 1px solid var(--row-line); border-radius: 8px; }
 .rank-row.me { background: var(--blue-soft); }
 a.rank-row:hover { background: var(--panel-2); }
 .rank-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
@@ -66,7 +66,7 @@ a.rank-row:hover { background: var(--panel-2); }
 .class-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
 .class-row.active { border-color: var(--blue); background: var(--blue-soft); }
 .row-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.invite { font-size: 15px; letter-spacing: 0.12em; color: #93c5fd; }
+.invite { font-size: 15px; letter-spacing: 0.12em; color: var(--accent-text); }
 .invite.off { color: var(--text-3); text-decoration: line-through; }
 .inline-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .inline-form .input { flex: 1; min-width: 180px; }

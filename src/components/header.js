@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { themeToggle } from '../utils/theme.js';
 import { esc, money, MARKET_STATUS } from '../utils/format.js';
 import { kstDate } from '../utils/calculations.js';
 
@@ -30,6 +31,7 @@ export function renderHeader({ title, profile, settings, connected, mode }) {
       <div class="topbar-cash" id="topbar-cash">
         ${profile && profile.role !== 'admin' ? `<span class="muted hide-sm">보유 현금</span><b>${money(profile.cash)}</b><small>원</small>` : ''}
       </div>
+      ${themeToggle()}
     </header>`;
 }
 

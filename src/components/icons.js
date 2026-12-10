@@ -4,7 +4,7 @@ import {
   PackagePlus, Megaphone, Headset, Handshake, HeartHandshake, Clock, Users, Coins, ChartLine, Activity, Vote,
   ChevronRight, Plus, Pencil, Upload, Play, Pause, Square, RotateCcw, Settings, Bell, Menu, Mail, Lock, User,
   KeyRound, Eye, EyeOff, Sparkles, Zap, Ban, CircleCheck, History, Landmark, PieChart, Gauge, Layers, Crown, Rocket,
-  ArrowUpRight, ArrowDownRight, Megaphone as Notice, Database, LogIn, UserPlus, RefreshCw, Gavel, CalendarDays, Hash,
+  ArrowUpRight, ArrowDownRight, Megaphone as Notice, Database, LogIn, UserPlus, RefreshCw, Gavel, CalendarDays, Hash, Sun, Moon,
 } from 'lucide';
 
 const icons = {
@@ -13,7 +13,7 @@ const icons = {
   Megaphone, Headset, Handshake, HeartHandshake, Clock, Users, Coins, ChartLine, Activity, Vote, ChevronRight, Plus,
   Pencil, Upload, Play, Pause, Square, RotateCcw, Settings, Bell, Menu, Mail, Lock, User, KeyRound, Eye, EyeOff,
   Sparkles, Zap, Ban, CircleCheck, History, Landmark, PieChart, Gauge, Layers, Crown, Rocket, ArrowUpRight,
-  ArrowDownRight, Notice, Database, LogIn, UserPlus, RefreshCw, Gavel, CalendarDays, Hash,
+  ArrowDownRight, Notice, Database, LogIn, UserPlus, RefreshCw, Gavel, CalendarDays, Hash, Sun, Moon,
 };
 
 export const icon = (name, cls = '') => `<i data-lucide="${name}" class="ico ${cls}"></i>`;
