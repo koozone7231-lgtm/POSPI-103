@@ -261,11 +261,11 @@ export default {
         classroomId = r.dataset.class; members();
       }));
       body.querySelectorAll('[data-grant]').forEach((b) => b.onclick = async () => {
-        const ok = await confirmDialog({ title: '관리자 지정', message: `<b>${b.dataset.name}</b>님에게 관리자 권한을 줍니다. 시장 운영·설정·회원 관리를 모두 할 수 있게 됩니다. 계속할까요?`, confirmText: '지정' });
+        const ok = await confirmDialog({ title: '관리자 지정', message: `<b>${esc(b.dataset.name)}</b>님에게 관리자 권한을 줍니다. 시장 운영·설정·회원 관리를 모두 할 수 있게 됩니다. 계속할까요?`, confirmText: '지정' });
         if (ok) run(b, async () => { await api('setAdmin', { uid: b.dataset.grant, admin: true }); members(); }, '관리자로 지정했습니다. 해당 회원이 새로고침하면 적용됩니다.');
       });
       body.querySelectorAll('[data-revoke]').forEach((b) => b.onclick = async () => {
-        const ok = await confirmDialog({ title: '관리자 권한 해제', message: `<b>${b.dataset.name}</b>님의 관리자 권한을 해제합니다.`, confirmText: '해제', danger: true });
+        const ok = await confirmDialog({ title: '관리자 권한 해제', message: `<b>${esc(b.dataset.name)}</b>님의 관리자 권한을 해제합니다.`, confirmText: '해제', danger: true });
         if (ok) run(b, async () => { await api('setAdmin', { uid: b.dataset.revoke, admin: false }); members(); }, '관리자 권한을 해제했습니다.');
       });
       body.querySelectorAll('[data-revoke-email]').forEach((b) => b.onclick = () => run(b, async () => { await api('setAdmin', { email: b.dataset.revokeEmail, admin: false }); members(); }, '관리자 지정을 취소했습니다.'));
@@ -277,7 +277,7 @@ export default {
       body.querySelectorAll('[data-join]').forEach((b) => b.onclick = async () => {
         const ok = await confirmDialog({
           title: '학급 참여',
-          message: `'${b.dataset.name}' 학급에 참여자로 등록합니다. 초기 자금을 받아 학생처럼 거래하고 순위에 표시되며, 창업팀에도 들어갈 수 있습니다. 관리자 권한은 그대로 유지됩니다. 한 번 참여하면 다른 학급으로 옮길 수 없습니다.`,
+          message: `'${esc(b.dataset.name)}' 학급에 참여자로 등록합니다. 초기 자금을 받아 학생처럼 거래하고 순위에 표시되며, 창업팀에도 들어갈 수 있습니다. 관리자 권한은 그대로 유지됩니다. 한 번 참여하면 다른 학급으로 옮길 수 없습니다.`,
           confirmText: '참여하기',
         });
         if (!ok) return;
