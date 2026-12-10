@@ -6,7 +6,7 @@ import './styles/responsive.css';
 
 import { MODE, APP } from './config.js';
 import { loadBackend } from './services/backend.js';
-import { store, on, startRealtime, stopRealtime, isAdmin, myCompany } from './services/realtime.js';
+import { store, on, startRealtime, stopRealtime, isAdmin, isParticipant, myCompany } from './services/realtime.js';
 import { renderSidebar } from './components/sidebar.js';
 import { renderHeader, headerStatus, demoBanner } from './components/header.js';
 import { renderIcons, icon } from './components/icons.js';
@@ -88,7 +88,7 @@ function updateHeader() {
   const st = document.getElementById('topbar-status');
   if (st) st.innerHTML = headerStatus({ settings: store.settings, connected: store.connected, mode: MODE });
   const cash = document.getElementById('topbar-cash');
-  if (cash && store.profile && store.profile.role !== 'admin') cash.innerHTML = `<span class="muted hide-sm">보유 현금</span><b>${money(store.profile.cash)}</b><small>원</small>`;
+  if (cash && isParticipant()) cash.innerHTML = `<span class="muted hide-sm">보유 현금</span><b>${money(store.profile.cash)}</b><small>원</small>`;
   renderIcons();
 }
 

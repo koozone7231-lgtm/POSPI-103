@@ -30,6 +30,9 @@ const SETTING_FIELDS = [
   ['minPrice', '최저 주가', 'number', 1],
   ['scoreCoef', '기본 주가 계수 (0.005)', 'number', 0.001],
   ['maxCardUses', '같은 카드 최대 실행 횟수', 'number', 1],
+  ['randomEnabled', '주가 무작위 변동 사용', 'checkbox'],
+  ['randomMaxPct', '무작위 변동 최대 폭 (%, 1 = ±1%)', 'number', 0.1],
+  ['randomIntervalMin', '무작위 변동 간격 (분, 5 이상)', 'number', 5],
   ['startDate', '시장 시작일', 'date'],
   ['endDate', '시장 종료일', 'date'],
   ['dayOpenTime', '운영일 시작 시각 (KST)', 'time'],
@@ -139,10 +142,13 @@ export default {
           <div class="card-head"><h3>${icon('settings')} 시장 설정</h3><span class="muted small">모든 시간은 Asia/Seoul 기준</span></div>
           ${locked ? `<div class="alert alert-info">${icon('info')}<div>시장이 개장된 이후에는 주식 구조(초기 주가·발행 주식·창업자 비율)를 바꿀 수 없습니다. 이미 등록된 기업에는 새 구조가 적용되지 않습니다.</div></div>` : ''}
           <form id="a-settings" class="settings-grid">
-            ${SETTING_FIELDS.map(([k, label, type, step, structure]) => `
+            ${SETTING_FIELDS.map(([k, label, type, step, structure]) => (type === 'checkbox' ? `
+              <label class="field"><span>${label}</span>
+                <span class="check input-like"><input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''} /><span>${s[k] ? '켜짐' : '꺼짐'} — 개장 중에 정해진 간격마다 서버가 각 기업 주가를 ± 최대 폭 안에서 무작위로 바꿉니다(일일 ±한도·최저가 유지)</span></span>
+              </label>` : `
               <label class="field"><span>${label}</span>
                 <input class="input" name="${k}" type="${type}" ${step ? `step="${step}"` : ''} value="${esc(s[k] ?? '')}" ${structure && locked ? 'disabled' : ''} />
-              </label>`).join('')}
+              </label>`)).join('')}
             <div class="form-actions"><button class="btn btn-primary" type="submit">${icon('check')} 설정 저장</button></div>
           </form>
         </div>`;
@@ -151,6 +157,7 @@ export default {
         const fd = new FormData(e.target);
         const patch = {};
         for (const [k, , type] of SETTING_FIELDS) {
+          if (type === 'checkbox') { patch[k] = fd.has(k); continue; }
           if (!fd.has(k)) continue;
           const v = fd.get(k);
           patch[k] = type === 'number' ? Number(v) : (v || null);
@@ -189,7 +196,11 @@ export default {
       body.innerHTML = '<div class="card"><p class="empty-sm">불러오는 중…</p></div>';
       const [classrooms, companies] = await Promise.all([store.backend.adminList('classrooms'), store.backend.adminList('companies')]);
       if (!classroomId || !classrooms.some((c) => c.id === classroomId)) classroomId = classrooms[0]?.id || null;
-      const profiles = classroomId ? await store.backend.adminList('profiles', { classroomId }) : [];
+      const [profiles, adminInfo] = await Promise.all([
+        classroomId ? store.backend.adminList('profiles', { classroomId }) : [],
+        store.backend.adminList('admins'),
+      ]);
+      const me = store.user?.uid;
       const coName = Object.fromEntries(companies.map((c) => [c.id, `${c.name}`]));
       body.innerHTML = `
         <section class="grid-2">
@@ -199,6 +210,7 @@ export default {
               <div class="class-row ${c.id === classroomId ? 'active' : ''}" data-class="${c.id}">
                 <div><b>${esc(c.name)}</b>${c.isDemo ? ' <span class="pill pill-muted">예시 데이터</span>' : ''}<br/><code class="invite ${c.isActive ? '' : 'off'}">${esc(c.inviteCode)}</code> <small class="muted">${c.isActive ? '사용 가능' : '비활성'}</small></div>
                 <div class="row-actions">
+                  ${store.profile?.classroomId === c.id ? `<span class="pill pill-accent">${icon('user')}내 학급</span>` : !store.profile?.classroomId ? `<button class="btn btn-sm btn-primary" data-join="${c.id}" data-name="${esc(c.name)}">${icon('user-plus')} 나도 참여</button>` : ''}
                   <button class="btn btn-sm btn-ghost" data-toggle="${c.id}" data-active="${c.isActive ? '0' : '1'}">${c.isActive ? '비활성화' : '활성화'}</button>
                   <button class="btn btn-sm btn-ghost" data-regen="${c.id}">${icon('refresh-cw')} 재발급</button>
                 </div>
@@ -226,13 +238,61 @@ export default {
               <td>${p.companyId ? esc(coName[p.companyId] || '-') : '<span class="muted">-</span>'}</td>
               <td class="r num">${money(p.cash)}</td><td class="r num">${money(p.realizedPnl || 0)}</td>
               <td>${p.suspended ? '<span class="pill pill-down">정지</span>' : '<span class="pill pill-up">정상</span>'}</td>
-              <td class="r">${p.role === 'admin' ? '' : `<button class="btn btn-sm ${p.suspended ? 'btn-ghost' : 'btn-sell'}" data-suspend="${p.id}" data-v="${p.suspended ? '0' : '1'}">${p.suspended ? '정지 해제' : '계정 정지'}</button>`}</td>
+              <td class="r nowrap">${p.role === 'admin' ? '' : `<button class="btn btn-sm btn-ghost" data-grant="${p.id}" data-name="${esc(p.nickname)}">${icon('shield')} 관리자 지정</button> <button class="btn btn-sm ${p.suspended ? 'btn-ghost' : 'btn-sell'}" data-suspend="${p.id}" data-v="${p.suspended ? '0' : '1'}">${p.suspended ? '정지 해제' : '계정 정지'}</button>`}</td>
             </tr>`).join('') || '<tr><td colspan="8" class="empty-sm">가입한 학생이 없습니다.</td></tr>'}</tbody></table></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h3>${icon('shield')} 관리자 <small class="muted">${adminInfo.admins.length}명${adminInfo.pending.length ? ` · 가입 대기 ${adminInfo.pending.length}명` : ''}</small></h3></div>
+          <p class="muted small">관리자는 시장 운영·설정·회원 관리를 모두 할 수 있습니다. 아직 가입하지 않은 사람도 학교 이메일로 지정해 두면 처음 로그인할 때 관리자로 가입됩니다(초대 코드 불필요). 최초 관리자와 자기 자신은 해제할 수 없습니다.</p>
+          <div class="admin-list">
+            ${adminInfo.admins.map((a) => `
+              <div class="admin-row">
+                <span class="avatar sm">${esc((a.nickname || '?').slice(0, 1))}</span>
+                <div><b>${esc(a.nickname)}</b>${a.id === me ? ' <span class="pill pill-accent">나</span>' : ''}<br/><small class="muted">${esc(a.email || '')}${a.classroomId ? ' · 학급 참여 중' : ''}</small></div>
+                ${a.id === me ? '' : `<button class="btn btn-sm btn-danger" data-revoke="${a.id}" data-name="${esc(a.nickname)}">권한 해제</button>`}
+              </div>`).join('')}
+            ${adminInfo.pending.map((e) => `
+              <div class="admin-row">
+                <span class="avatar sm">${icon('mail')}</span>
+                <div><b>${esc(e)}</b><br/><small class="muted">가입 대기(처음 로그인하면 관리자)</small></div>
+                <button class="btn btn-sm btn-ghost" data-revoke-email="${esc(e)}">지정 취소</button>
+              </div>`).join('')}
+          </div>
+          <form id="a-admin" class="inline-form mt">
+            <input class="input" name="email" type="email" placeholder="관리자로 지정할 학교 이메일" required />
+            <button class="btn btn-primary" type="submit">${icon('user-plus')} 관리자 추가</button>
+          </form>
         </section>`;
       body.querySelectorAll('[data-class]').forEach((r) => r.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
         classroomId = r.dataset.class; members();
       }));
+      body.querySelectorAll('[data-grant]').forEach((b) => b.onclick = async () => {
+        const ok = await confirmDialog({ title: '관리자 지정', message: `<b>${esc(b.dataset.name)}</b>님에게 관리자 권한을 줍니다. 시장 운영·설정·회원 관리를 모두 할 수 있게 됩니다. 계속할까요?`, confirmText: '지정' });
+        if (ok) run(b, async () => { await api('setAdmin', { uid: b.dataset.grant, admin: true }); members(); }, '관리자로 지정했습니다. 해당 회원이 새로고침하면 적용됩니다.');
+      });
+      body.querySelectorAll('[data-revoke]').forEach((b) => b.onclick = async () => {
+        const ok = await confirmDialog({ title: '관리자 권한 해제', message: `<b>${esc(b.dataset.name)}</b>님의 관리자 권한을 해제합니다.`, confirmText: '해제', danger: true });
+        if (ok) run(b, async () => { await api('setAdmin', { uid: b.dataset.revoke, admin: false }); members(); }, '관리자 권한을 해제했습니다.');
+      });
+      body.querySelectorAll('[data-revoke-email]').forEach((b) => b.onclick = () => run(b, async () => { await api('setAdmin', { email: b.dataset.revokeEmail, admin: false }); members(); }, '관리자 지정을 취소했습니다.'));
+      body.querySelector('#a-admin').onsubmit = (e) => {
+        e.preventDefault();
+        const email = new FormData(e.target).get('email');
+        run(e.submitter, async () => { const r = await api('setAdmin', { email, admin: true }); members(); return r; }, (r) => (r.pending ? `${r.email}을(를) 관리자로 지정했습니다. 처음 로그인하면 관리자로 가입됩니다.` : '관리자로 지정했습니다. 해당 회원이 새로고침하면 적용됩니다.'));
+      };
+      body.querySelectorAll('[data-join]').forEach((b) => b.onclick = async () => {
+        const ok = await confirmDialog({
+          title: '학급 참여',
+          message: `'${esc(b.dataset.name)}' 학급에 참여자로 등록합니다. 초기 자금을 받아 학생처럼 거래하고 순위에 표시되며, 창업팀에도 들어갈 수 있습니다. 관리자 권한은 그대로 유지됩니다. 한 번 참여하면 다른 학급으로 옮길 수 없습니다.`,
+          confirmText: '참여하기',
+        });
+        if (!ok) return;
+        run(b, async () => {
+          await api('joinClassroom', { classroomId: b.dataset.join });
+          setTimeout(() => location.reload(), 900); // 학급 권한이 담긴 로그인 정보를 새로 받기 위해 새로고침
+        }, '학급에 참여했습니다. 화면을 새로 불러옵니다.');
+      });
       body.querySelectorAll('[data-toggle]').forEach((b) => b.onclick = () => run(b, async () => { await api('setInviteActive', { classroomId: b.dataset.toggle, active: b.dataset.active === '1' }); members(); }, '초대 코드 상태를 변경했습니다.'));
       body.querySelectorAll('[data-regen]').forEach((b) => b.onclick = () => run(b, async () => { const r = await api('regenerateInvite', { classroomId: b.dataset.regen }); members(); return r; }, (r) => `새 초대 코드: ${r.inviteCode}`));
       body.querySelector('#a-class').onsubmit = (e) => {
@@ -318,7 +378,7 @@ export default {
 
     const founderForm = async (c) => {
       const profiles = await store.backend.adminList('profiles', { classroomId: c.classroomId });
-      const students = profiles.filter((p) => p.role !== 'admin');
+      const students = profiles; // 학급 참여자 전원(학급에 참여한 관리자 포함)
       openModal({
         title: `${c.name} 창업자 관리`,
         render: (mb, close) => {

@@ -4,8 +4,11 @@ import { changeRate } from '../utils/calculations.js';
 
 const PALETTE = ['#3b82f6', '#8b5cf6', '#06b6d4', '#f59e0b', '#ec4899', '#10b981', '#f97316', '#6366f1'];
 
+/** 기업별 고정 색(로고·비교 차트 공용) */
+export const colorOf = (company) => PALETTE[[...(company?.ticker || 'X')].reduce((s, ch) => s + ch.charCodeAt(0), 0) % PALETTE.length];
+
 export function logo(company, size = 'md') {
-  const color = PALETTE[[...(company?.ticker || 'X')].reduce((s, ch) => s + ch.charCodeAt(0), 0) % PALETTE.length];
+  const color = colorOf(company);
   if (company?.logoUrl) {
     return `<span class="logo logo-${size}"><img src="${esc(company.logoUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" /><b style="background:${color}">${esc((company.name || '?').slice(0, 1))}</b></span>`;
   }

@@ -94,7 +94,11 @@ test('준비: 관리자·학급·학생·기업 생성 및 개장', async () => 
   await call(admin, 'admin', { action: 'setCompanyStatus', companyId: ctx.A, status: 'approved' });
   await call(admin, 'admin', { action: 'setCompanyStatus', companyId: ctx.B, status: 'approved' });
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-  await call(admin, 'admin', { action: 'updateSettings', patch: { startDate: today, endDate: '2099-12-31' } });
+  // 투표 마감 시각은 실행 시각과 상관없이 테스트 중 열려 있도록 '지금 + 1시간'(최대 23:59, KST)
+  const kstNow = new Date(Date.now() + 9 * 3600e3);
+  const mins = Math.min(23 * 60 + 59, kstNow.getUTCHours() * 60 + kstNow.getUTCMinutes() + 60);
+  const voteCloseTime = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  await call(admin, 'admin', { action: 'updateSettings', patch: { startDate: today, endDate: '2099-12-31', voteCloseTime, marketCloseTime: '23:59' } });
   await call(admin, 'admin', { action: 'setMarketStatus', status: 'open' });
   const s = (await db.doc('settings/market').get()).data();
   assert.equal(s.status, 'open');
@@ -200,6 +204,79 @@ test('시나리오 10·11: 최대 사용 카드·자금 부족 카드 제외', a
   await db.doc(`companies/${ctx.A}`).update({ capital: 0 });
   await call(ctx.admin, 'admin', { action: 'runVoteClose' });
   assert.equal((await db.doc(`actions/${ctx.A}_${ctx.day2}`).get()).data().status, 'skipped_funds');
+});
+
+test('관리자도 학급 참여자로 등록: 초기 자금 1회, 거래, 순위 포함, 다른 학급 이동 불가', async () => {
+  const admin = ctx.admin;
+  assert.equal(await codeOf(call(ctx.s[0], 'admin', { action: 'joinClassroom', classroomId: ctx.classroomId })), 'permission-denied');
+  const r = await call(admin, 'admin', { action: 'joinClassroom', classroomId: ctx.classroomId });
+  assert.equal(r.cash, 100000);
+  const p = await profile(admin.uid);
+  assert.equal(p.role, 'admin');
+  assert.equal(p.classroomId, ctx.classroomId);
+  assert.equal(p.cash, 100000);
+  // 다시 눌러도 초기 자금은 한 번만
+  await call(admin, 'admin', { action: 'joinClassroom', classroomId: ctx.classroomId });
+  assert.equal((await profile(admin.uid)).cash, 100000);
+  assert.equal((await db.collection('ledger').where('userId', '==', admin.uid).where('reason', '==', 'initial_grant').get()).size, 1);
+  const other = await call(admin, 'admin', { action: 'createClassroom', name: '다른 반' });
+  assert.equal(await codeOf(call(admin, 'admin', { action: 'joinClassroom', classroomId: other.id })), 'failed-precondition');
+  // 학생처럼 거래 가능, 관리자 권한 유지
+  await call(admin, 'placeTrade', { companyId: ctx.B, side: 'buy', quantity: 1 });
+  assert.ok((await profile(admin.uid)).cash < 100000);
+  const lb = await call(admin, 'getLeaderboard', {});
+  assert.ok(lb.rows.some((x) => x.uid === admin.uid));
+  assert.equal((await call(admin, 'admin', { action: 'postNotice', message: '참여 후에도 관리자' })).ok, true);
+});
+
+test('관리자 권한 부여·회수: 가입한 회원, 이메일 예약, 자기 자신 해제 불가, 학생은 불가', async () => {
+  const admin = ctx.admin;
+  const u = ctx.s[7];
+  assert.equal(await codeOf(call(ctx.s[0], 'admin', { action: 'setAdmin', uid: u.uid, admin: true })), 'permission-denied');
+  await call(admin, 'admin', { action: 'setAdmin', uid: u.uid, admin: true });
+  assert.equal((await profile(u.uid)).role, 'admin');
+  assert.equal((await call(u, 'admin', { action: 'postNotice', message: '새 관리자 공지' })).ok, true);
+  assert.equal(await codeOf(call(u, 'admin', { action: 'setAdmin', uid: u.uid, admin: false })), 'failed-precondition');
+  await call(admin, 'admin', { action: 'setAdmin', uid: u.uid, admin: false });
+  assert.equal((await profile(u.uid)).role, 'student');
+  assert.equal(await codeOf(call(u, 'admin', { action: 'postNotice', message: 'x' })), 'permission-denied');
+  // 가입 전 이메일로 지정 → 처음 로그인 시 초대 코드 없이 관리자로 가입
+  assert.equal(await codeOf(call(admin, 'admin', { action: 'setAdmin', email: 'x@gmail.com', admin: true })), 'invalid-argument');
+  const r = await call(admin, 'admin', { action: 'setAdmin', email: 'newteacher@gclass.ice.go.kr', admin: true });
+  assert.equal(r.pending, true);
+  const t = await signUp('newteacher@gclass.ice.go.kr');
+  await call(t, 'registerProfile', { nickname: '새선생님', inviteCode: '' });
+  const tp = await profile(t.uid);
+  assert.equal(tp.role, 'admin');
+  assert.equal(tp.classroomId, null);
+  assert.equal(tp.cash, 0);
+  // 학급 미참여 관리자는 해제 불가(사용할 화면이 없어짐)
+  assert.equal(await codeOf(call(admin, 'admin', { action: 'setAdmin', uid: t.uid, admin: false })), 'failed-precondition');
+  const logs = await db.collection('adminLogs').where('action', 'in', ['grant_admin', 'revoke_admin']).get();
+  assert.ok(logs.size >= 3);
+});
+
+test('무작위 주가 변동: 관리자 설정, 간격 확인, 일일 한도 유지, 가격 기록', async () => {
+  assert.equal(await codeOf(call(ctx.admin, 'admin', { action: 'updateSettings', patch: { randomMaxPct: 50 } })), 'invalid-argument');
+  await call(ctx.admin, 'admin', { action: 'updateSettings', patch: { randomEnabled: true, randomMaxPct: 5, randomIntervalMin: 5 } });
+  const s = (await db.doc('settings/market').get()).data();
+  assert.equal(s.randomEnabled, true);
+  const { runRandomMoves } = await import('../../functions/src/market.js');
+  const before = { [ctx.A]: await company(ctx.A), [ctx.B]: await company(ctx.B) };
+  const moved = await runRandomMoves(new Date());
+  assert.ok(moved >= 0);
+  for (const id of [ctx.A, ctx.B]) {
+    const c = await company(id);
+    assert.ok(Math.abs(c.currentPrice - before[id].currentPrice) <= Math.ceil(before[id].currentPrice * 0.05) + 1);
+    assert.ok(c.currentPrice <= Math.round(c.dayOpenPrice * 1.1) && c.currentPrice >= Math.round(c.dayOpenPrice * 0.9));
+    assert.ok(Number.isInteger(c.currentPrice));
+  }
+  const ticks = await db.collection('ticks').where('reason', '==', 'random').get();
+  assert.equal(ticks.size, moved);
+  // 간격(5분)이 지나기 전에는 다시 실행되지 않는다
+  assert.equal(await runRandomMoves(new Date()), 0);
+  await call(ctx.admin, 'admin', { action: 'updateSettings', patch: { randomEnabled: false } });
+  assert.equal(await runRandomMoves(new Date(Date.now() + 3600e3)), 0);
 });
 
 test('시나리오 12: 폐장 후 거래 거부', async () => {

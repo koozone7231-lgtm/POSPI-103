@@ -6,6 +6,7 @@ import { randomInt } from 'node:crypto';
 import { db, refs, FieldValue, getSettings, getCards, addEvent, addAdminLog } from './common.js';
 import {
   pickOffers, tallyVotes, decideWinner, applyCard, dayNumber, kstParts, addDays, planSchedule, METRIC_LABELS,
+  randomMove, randomMoveDue,
 } from './engine.js';
 
 const ts = () => FieldValue.serverTimestamp();
@@ -204,6 +205,39 @@ export async function runScheduler(now = new Date()) {
   if (plan.openMarket) { await setMarketStatus('open'); done.push('openMarket'); }
   else if (plan.openDay) { await openDay(plan.openDay); done.push(`openDay:${plan.openDay}`); }
   return done;
+}
+
+/**
+ * 관리자가 켠 경우, 개장 중인 상장 기업의 주가를 무작위로 변동한다(예약 실행에서 호출).
+ * 기업별 트랜잭션이라 같은 시각의 매수·매도와 충돌하지 않는다. 가격 기록(ticks)에 reason 'random'으로 남는다.
+ */
+export async function runRandomMoves(now = new Date()) {
+  const s = await getSettings();
+  const lastMs = s.lastRandomAt?.toMillis ? s.lastRandomAt.toMillis() : 0;
+  if (!randomMoveDue({ settings: s, nowMs: now.getTime(), lastMs })) return 0;
+  await refs.settings().update({ lastRandomAt: now });
+  const companies = await db.collection('companies').where('status', '==', 'approved').get();
+  let moved = 0;
+  for (const d of companies.docs) {
+    const changed = await db.runTransaction(async (tx) => {
+      const csnap = await tx.get(d.ref);
+      const sref = refs.dailyStats(d.id, s.currentDay.id);
+      const stsnap = await tx.get(sref);
+      const c = csnap.data();
+      if (!c || c.status !== 'approved') return false;
+      const { priceAfter } = randomMove({ company: c, settings: s, rand: randomInt(1000000) / 1000000 });
+      if (priceAfter === c.currentPrice) return false;
+      tx.update(d.ref, { currentPrice: priceAfter, updatedAt: ts() });
+      tx.set(db.collection('ticks').doc(), { companyId: d.id, classroomId: c.classroomId, price: priceAfter, reason: 'random', createdAt: ts() });
+      if (stsnap.exists) {
+        const st = stsnap.data();
+        tx.update(sref, { closePrice: priceAfter, highPrice: Math.max(st.highPrice, priceAfter), lowPrice: Math.min(st.lowPrice, priceAfter) });
+      }
+      return true;
+    });
+    if (changed) moved += 1;
+  }
+  return moved;
 }
 
 export { addDays };

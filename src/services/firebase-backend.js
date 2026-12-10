@@ -230,6 +230,15 @@ export const firebaseBackend = {
       case 'companies': return (await getDocs(collection(db, 'companies'))).docs.map(withId);
       case 'logs': return (await getDocs(query(collection(db, 'adminLogs'), orderBy('createdAt', 'desc'), qlimit(100)))).docs.map((d) => ({ ...withId(d), createdAt: tsMs(d.data().createdAt) }));
       case 'roster': return (await getDocs(collection(db, 'roster'))).docs.map(withId);
+      case 'admins': {
+        const [ps, pending] = await Promise.all([
+          getDocs(query(collection(db, 'profiles'), where('role', '==', 'admin'))),
+          getDocs(collection(db, 'adminEmails')),
+        ]);
+        const admins = ps.docs.map(withId);
+        const joined = new Set(admins.map((a) => (a.email || '').toLowerCase()));
+        return { admins, pending: pending.docs.map((d) => d.id).filter((e) => !joined.has(e)) };
+      }
       default: return [];
     }
   },

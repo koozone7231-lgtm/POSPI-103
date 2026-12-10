@@ -7,7 +7,7 @@
 import {
   DEFAULT_SETTINGS, DEFAULT_CARDS, MarketError, executeTrade, assertCanVote, pickOffers, tallyVotes, decideWinner,
   applyCard, newCompany, splitFounderShares, validateCompanyInput, planSchedule, kstParts, addDays, dayNumber,
-  withDefaults, round2, defaultMetrics, compositeScore, METRIC_LABELS, METRICS,
+  withDefaults, round2, defaultMetrics, compositeScore, METRIC_LABELS, METRICS, randomMove, randomMoveDue,
 } from '../../functions/src/engine.js';
 
 const KEY = 'sx-demo-v1';
@@ -64,7 +64,7 @@ function seed() {
   const today = kstParts().date;
   const s = { ...DEFAULT_SETTINGS, status: 'open', startDate: addDays(today, -2), endDate: addDays(today, 4), currentDay: null };
   state = {
-    version: 2, settings: s,
+    version: 3, settings: s,
     cards: DEFAULT_CARDS.map((c) => ({ ...c, isActive: true })),
     classrooms: { demo: { id: 'demo', name: '데모 학급 (예시 데이터)', inviteCode: DEMO_INVITE, isActive: true, isDemo: true, createdAt: now() } },
     users: {}, profiles: {}, companies: {}, holdings: {}, trades: [], ticks: [], ledger: [],
@@ -73,7 +73,7 @@ function seed() {
   const mkUser = (uid, email, nickname, role = 'student') => {
     state.users[uid] = { uid, email, provider: 'google' };
     state.profiles[uid] = {
-      id: uid, nickname, email, role, classroomId: 'demo', isDemo: true,
+      id: uid, nickname, email, role, classroomId: role === 'admin' ? null : 'demo', isDemo: role !== 'admin',
       cash: role === 'admin' ? 0 : s.initialCash, initialCash: role === 'admin' ? 0 : s.initialCash,
       realizedPnl: 0, suspended: false, tradeCount: null, companyId: null, createdAt: now() - 3 * 86400000,
     };
@@ -269,6 +269,23 @@ function runScheduler() {
   let changed = false;
   if (plan.closeVoteDay) { serverCloseVoting(plan.closeVoteDay); changed = true; }
   if (plan.closeMarket) { serverSetStatus('closed'); changed = true; } else if (plan.openMarket) { serverSetStatus('open'); changed = true; } else if (plan.openDay) { serverOpenDay(plan.openDay); changed = true; }
+  // 무작위 주가 변동(관리자 설정, 실제 서비스에서는 서버 예약 실행이 처리)
+  const s2 = S();
+  if (randomMoveDue({ settings: s2, nowMs: now(), lastMs: s2.lastRandomAt || 0 })) {
+    state.settings.lastRandomAt = now();
+    const rnd = new Uint32Array(1);
+    for (const c of Object.values(state.companies)) {
+      if (c.status !== 'approved') continue;
+      crypto.getRandomValues(rnd);
+      const { priceAfter } = randomMove({ company: c, settings: s2, rand: rnd[0] / 0x100000000 });
+      if (priceAfter === c.currentPrice) continue;
+      c.currentPrice = priceAfter;
+      state.ticks.push({ companyId: c.id, price: priceAfter, reason: 'random', t: now() });
+      const st = state.dailyStats[`${c.id}_${s2.currentDay.id}`];
+      if (st) Object.assign(st, { closePrice: priceAfter, highPrice: Math.max(st.highPrice, priceAfter), lowPrice: Math.min(st.lowPrice, priceAfter) });
+    }
+    changed = true;
+  }
   if (changed) commit();
 }
 
@@ -310,7 +327,7 @@ export const demoBackend = {
 
   async init() {
     state = load();
-    if (!state || state.version !== 2) seed();
+    if (!state || state.version !== 3) seed();
     runScheduler();
     setInterval(runScheduler, 30000);
     currentUid = readSession();
@@ -448,7 +465,7 @@ export const demoBackend = {
     const me = state.profiles[requireUid()];
     const cls = me.classroomId;
     const rows = Object.values(state.profiles)
-      .filter((p) => p.classroomId === cls && p.role !== 'admin' && !p.suspended)
+      .filter((p) => cls && p.classroomId === cls && !p.suspended)
       .map((p) => {
         const stock = Object.values(state.holdings).filter((h) => h.userId === p.id).reduce((s, h) => s + h.quantity * (state.companies[h.companyId]?.currentPrice || 0), 0);
         const total = round2(p.cash + stock);
@@ -468,6 +485,11 @@ export const demoBackend = {
       case 'companies': return clone(Object.values(state.companies));
       case 'logs': return clone(state.adminLogs.slice(-100).reverse());
       case 'roster': return clone(Object.values(state.roster));
+      case 'admins': {
+        const admins = Object.values(state.profiles).filter((p) => p.role === 'admin');
+        const joined = new Set(admins.map((a) => a.email));
+        return clone({ admins, pending: Object.keys(state.adminEmails || {}).filter((e) => !joined.has(e)) });
+      }
       default: return [];
     }
   },
@@ -514,6 +536,32 @@ function setFounders(companyId, uids, actor) {
 function adminAction(actor, action, p) {
   const s = S();
   switch (action) {
+    case 'setAdmin': {
+      const grant = p.admin !== false;
+      let target = p.uid ? state.profiles[p.uid] : Object.values(state.profiles).find((x) => x.email === String(p.email || '').trim().toLowerCase());
+      const email = (target?.email || String(p.email || '').trim().toLowerCase());
+      if (!target && !/^[^@\s]+@[^@\s]+$/.test(email)) throw err('invalid-argument', '이메일 형식이 올바르지 않습니다.');
+      if (!grant && target?.id === actor) throw err('failed-precondition', '자기 자신의 관리자 권한은 해제할 수 없습니다.');
+      if (!grant && target?.id === 'admin') throw err('failed-precondition', '최초 관리자(배포 설정 ADMIN_EMAILS)는 화면에서 해제할 수 없습니다.');
+      if (!grant && target && !target.classroomId) throw err('failed-precondition', '학급에 참여하지 않은 관리자는 해제하면 사용할 수 있는 화면이 없습니다. 해당 관리자가 먼저 학급에 참여해야 합니다.');
+      state.adminEmails ||= {};
+      if (grant) state.adminEmails[email] = true; else delete state.adminEmails[email];
+      if (target) target.role = grant ? 'admin' : 'student';
+      adminLog(actor, grant ? 'grant_admin' : 'revoke_admin', { email });
+      return { ok: true, email, pending: !target };
+    }
+    case 'joinClassroom': {
+      const me = state.profiles[actor];
+      const cls = state.classrooms[p.classroomId];
+      if (!cls) throw err('not-found', '학급이 없습니다.');
+      if (me.classroomId === cls.id) return { ok: true };
+      if (me.classroomId) throw err('failed-precondition', '이미 다른 학급에 참여 중입니다.');
+      const granted = state.ledger.some((l) => l.id === `grant_${actor}`);
+      Object.assign(me, { classroomId: cls.id, isDemo: !!cls.isDemo, ...(granted ? {} : { cash: s.initialCash, initialCash: s.initialCash }) });
+      if (!granted) state.ledger.push({ id: `grant_${actor}`, userId: actor, delta: s.initialCash, balanceAfter: s.initialCash, reason: 'initial_grant', createdAt: now() });
+      adminLog(actor, 'join_classroom', p);
+      return { ok: true, classroomId: cls.id };
+    }
     case 'createClassroom': {
       const id = nid('cls');
       const code = Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -562,6 +610,7 @@ function adminAction(actor, action, p) {
       const patch = { ...p.patch };
       for (const k of Object.keys(patch)) {
         if (!(k in DEFAULT_SETTINGS) || k === 'status') { delete patch[k]; continue; }
+        if (typeof DEFAULT_SETTINGS[k] === 'boolean') { patch[k] = patch[k] === true || patch[k] === 'true'; continue; }
         if (typeof DEFAULT_SETTINGS[k] === 'number') {
           patch[k] = Number(patch[k]);
           if (!Number.isFinite(patch[k]) || patch[k] < 0) throw err('invalid-argument', `설정 값이 올바르지 않습니다: ${k}`);
@@ -611,9 +660,10 @@ function adminAction(actor, action, p) {
         state.ticks.push({ companyId: c.id, price: c.initialPrice, reason: 'init', t: now() });
       }
       for (const pr of Object.values(state.profiles)) {
-        const cash = pr.role === 'admin' ? 0 : s.initialCash;
+        const participant = pr.role !== 'admin' || !!pr.classroomId;
+        const cash = participant ? s.initialCash : 0;
         Object.assign(pr, { cash, initialCash: cash, realizedPnl: 0, tradeCount: null });
-        if (pr.role !== 'admin') state.ledger.push({ id: `grant_${pr.id}`, userId: pr.id, delta: cash, balanceAfter: cash, reason: 'initial_grant', createdAt: now() });
+        if (participant) state.ledger.push({ id: `grant_${pr.id}`, userId: pr.id, delta: cash, balanceAfter: cash, reason: 'initial_grant', createdAt: now() });
       }
       Object.assign(state.settings, { status: 'preparing', currentDay: null, votingPaused: false });
       adminLog(actor, 'reset_market');
