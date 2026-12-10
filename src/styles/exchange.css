@@ -1,0 +1,70 @@
+.search { position: relative; flex: 1; min-width: 220px; }
+.search .ico { position: absolute; left: 12px; top: 11px; color: var(--text-3); }
+.search .input { padding-left: 38px; }
+.select-wrap { position: relative; display: inline-flex; align-items: center; }
+.select-wrap > .ico { position: absolute; left: 12px; color: var(--text-3); pointer-events: none; }
+.select-wrap .input { padding-left: 38px; min-width: 200px; }
+.founders-cell { color: var(--text-2); font-size: 13px; max-width: 220px; }
+.stock-cards { display: none; }
+.stock-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-bottom: 1px solid var(--line); }
+.stock-card-top { display: flex; align-items: center; gap: 10px; }
+.stock-card-name { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.stock-card-name small { color: var(--text-3); }
+.stock-card-bottom { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.stock-card-bottom div { display: flex; flex-direction: column; gap: 2px; }
+.stock-card-bottom small { color: var(--text-3); font-size: 11px; }
+.stock-card-bottom .chg { min-width: 0; text-align: left; }
+
+/* 기업 상세 */
+.co-hero { display: grid; grid-template-columns: minmax(220px, 1.3fr) auto 2fr auto; gap: 24px; align-items: center; }
+.co-id { display: flex; align-items: center; gap: 14px; }
+.co-id h2 { font-size: 22px; }
+.co-id h2 small { font-size: 13px; color: var(--text-3); font-family: var(--mono); margin-left: 6px; }
+.co-price { display: flex; flex-direction: column; gap: 4px; }
+.co-price > b { font-size: 32px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; }
+.co-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.co-stats div { display: flex; flex-direction: column; }
+.co-stats small { color: var(--text-3); }
+.co-stats b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.co-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.co-actions .btn { min-width: 84px; }
+.about { color: var(--text-2); line-height: 1.7; }
+.founder-list { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.founder-list li { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px 5px 5px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); }
+.founder-list small { color: var(--text-3); }
+.metric-bars { display: flex; flex-direction: column; gap: 12px; }
+.metric-row { display: grid; grid-template-columns: 92px 1fr 34px; gap: 10px; align-items: center; font-size: 13px; }
+.metric-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.bar { height: 8px; background: var(--bg-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--line); }
+.bar span { display: block; height: 100%; border-radius: inherit; background: var(--blue); transition: width 0.5s; }
+.bar .m-technology { background: linear-gradient(90deg, #2563eb, #60a5fa); }
+.bar .m-product { background: linear-gradient(90deg, #7c3aed, #a78bfa); }
+.bar .m-brand { background: linear-gradient(90deg, #db2777, #f472b6); }
+.bar .m-satisfaction { background: linear-gradient(90deg, #0891b2, #22d3ee); }
+.bar .m-reputation { background: linear-gradient(90deg, #059669, #34d399); }
+.bar .m-scalability { background: linear-gradient(90deg, #d97706, #fbbf24); }
+.action-list { display: flex; flex-direction: column; gap: 8px; }
+.action-item { display: flex; gap: 12px; padding: 10px; border-radius: 10px; border: 1px solid var(--line); align-items: flex-start; }
+.action-item.ok { border-color: rgba(34, 197, 94, 0.3); background: linear-gradient(90deg, rgba(34, 197, 94, 0.06), transparent); }
+.action-item > div { display: flex; flex-direction: column; gap: 2px; }
+.action-item small { color: var(--text-3); }
+.action-ico { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--panel-2); flex-shrink: 0; }
+.action-item.ok .action-ico { background: var(--up-soft); color: var(--up); }
+
+/* 주문 모달 */
+.trade-modal { display: flex; flex-direction: column; gap: 14px; }
+.tm-head { display: flex; align-items: center; gap: 12px; }
+.tm-head > div:nth-child(2) { display: flex; flex-direction: column; flex: 1; }
+.tm-head small { color: var(--text-3); }
+.tm-price { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.tm-price b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.seg-trade { width: 100%; }
+.seg-trade button { flex: 1; }
+.seg-trade button.active.buy { background: var(--up-soft); color: var(--up-text); }
+.seg-trade button.active.sell { background: var(--down-soft); color: var(--down-text); }
+.qty-row { position: relative; }
+.qty-row .input { height: 48px; font-size: 20px; font-weight: 700; padding-right: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+.qty-row .suffix { position: absolute; right: 14px; top: 13px; color: var(--text-3); }
+.quick { display: flex; gap: 6px; flex-wrap: wrap; }
+.kv-total { padding: 12px 14px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 12px; }
+.kv-total dd.strong { font-size: 16px; }
