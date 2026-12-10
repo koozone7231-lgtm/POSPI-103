@@ -189,7 +189,11 @@ export default {
       body.innerHTML = '<div class="card"><p class="empty-sm">불러오는 중…</p></div>';
       const [classrooms, companies] = await Promise.all([store.backend.adminList('classrooms'), store.backend.adminList('companies')]);
       if (!classroomId || !classrooms.some((c) => c.id === classroomId)) classroomId = classrooms[0]?.id || null;
-      const profiles = classroomId ? await store.backend.adminList('profiles', { classroomId }) : [];
+      const [profiles, adminInfo] = await Promise.all([
+        classroomId ? store.backend.adminList('profiles', { classroomId }) : [],
+        store.backend.adminList('admins'),
+      ]);
+      const me = store.user?.uid;
       const coName = Object.fromEntries(companies.map((c) => [c.id, `${c.name}`]));
       body.innerHTML = `
         <section class="grid-2">
@@ -227,13 +231,49 @@ export default {
               <td>${p.companyId ? esc(coName[p.companyId] || '-') : '<span class="muted">-</span>'}</td>
               <td class="r num">${money(p.cash)}</td><td class="r num">${money(p.realizedPnl || 0)}</td>
               <td>${p.suspended ? '<span class="pill pill-down">정지</span>' : '<span class="pill pill-up">정상</span>'}</td>
-              <td class="r">${p.role === 'admin' ? '' : `<button class="btn btn-sm ${p.suspended ? 'btn-ghost' : 'btn-sell'}" data-suspend="${p.id}" data-v="${p.suspended ? '0' : '1'}">${p.suspended ? '정지 해제' : '계정 정지'}</button>`}</td>
+              <td class="r nowrap">${p.role === 'admin' ? '' : `<button class="btn btn-sm btn-ghost" data-grant="${p.id}" data-name="${esc(p.nickname)}">${icon('shield')} 관리자 지정</button> <button class="btn btn-sm ${p.suspended ? 'btn-ghost' : 'btn-sell'}" data-suspend="${p.id}" data-v="${p.suspended ? '0' : '1'}">${p.suspended ? '정지 해제' : '계정 정지'}</button>`}</td>
             </tr>`).join('') || '<tr><td colspan="8" class="empty-sm">가입한 학생이 없습니다.</td></tr>'}</tbody></table></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h3>${icon('shield')} 관리자 <small class="muted">${adminInfo.admins.length}명${adminInfo.pending.length ? ` · 가입 대기 ${adminInfo.pending.length}명` : ''}</small></h3></div>
+          <p class="muted small">관리자는 시장 운영·설정·회원 관리를 모두 할 수 있습니다. 아직 가입하지 않은 사람도 학교 이메일로 지정해 두면 처음 로그인할 때 관리자로 가입됩니다(초대 코드 불필요). 최초 관리자와 자기 자신은 해제할 수 없습니다.</p>
+          <div class="admin-list">
+            ${adminInfo.admins.map((a) => `
+              <div class="admin-row">
+                <span class="avatar sm">${esc((a.nickname || '?').slice(0, 1))}</span>
+                <div><b>${esc(a.nickname)}</b>${a.id === me ? ' <span class="pill pill-accent">나</span>' : ''}<br/><small class="muted">${esc(a.email || '')}${a.classroomId ? ' · 학급 참여 중' : ''}</small></div>
+                ${a.id === me ? '' : `<button class="btn btn-sm btn-danger" data-revoke="${a.id}" data-name="${esc(a.nickname)}">권한 해제</button>`}
+              </div>`).join('')}
+            ${adminInfo.pending.map((e) => `
+              <div class="admin-row">
+                <span class="avatar sm">${icon('mail')}</span>
+                <div><b>${esc(e)}</b><br/><small class="muted">가입 대기(처음 로그인하면 관리자)</small></div>
+                <button class="btn btn-sm btn-ghost" data-revoke-email="${esc(e)}">지정 취소</button>
+              </div>`).join('')}
+          </div>
+          <form id="a-admin" class="inline-form mt">
+            <input class="input" name="email" type="email" placeholder="관리자로 지정할 학교 이메일" required />
+            <button class="btn btn-primary" type="submit">${icon('user-plus')} 관리자 추가</button>
+          </form>
         </section>`;
       body.querySelectorAll('[data-class]').forEach((r) => r.addEventListener('click', (e) => {
         if (e.target.closest('button')) return;
         classroomId = r.dataset.class; members();
       }));
+      body.querySelectorAll('[data-grant]').forEach((b) => b.onclick = async () => {
+        const ok = await confirmDialog({ title: '관리자 지정', message: `<b>${b.dataset.name}</b>님에게 관리자 권한을 줍니다. 시장 운영·설정·회원 관리를 모두 할 수 있게 됩니다. 계속할까요?`, confirmText: '지정' });
+        if (ok) run(b, async () => { await api('setAdmin', { uid: b.dataset.grant, admin: true }); members(); }, '관리자로 지정했습니다. 해당 회원이 새로고침하면 적용됩니다.');
+      });
+      body.querySelectorAll('[data-revoke]').forEach((b) => b.onclick = async () => {
+        const ok = await confirmDialog({ title: '관리자 권한 해제', message: `<b>${b.dataset.name}</b>님의 관리자 권한을 해제합니다.`, confirmText: '해제', danger: true });
+        if (ok) run(b, async () => { await api('setAdmin', { uid: b.dataset.revoke, admin: false }); members(); }, '관리자 권한을 해제했습니다.');
+      });
+      body.querySelectorAll('[data-revoke-email]').forEach((b) => b.onclick = () => run(b, async () => { await api('setAdmin', { email: b.dataset.revokeEmail, admin: false }); members(); }, '관리자 지정을 취소했습니다.'));
+      body.querySelector('#a-admin').onsubmit = (e) => {
+        e.preventDefault();
+        const email = new FormData(e.target).get('email');
+        run(e.submitter, async () => { const r = await api('setAdmin', { email, admin: true }); members(); return r; }, (r) => (r.pending ? `${r.email}을(를) 관리자로 지정했습니다. 처음 로그인하면 관리자로 가입됩니다.` : '관리자로 지정했습니다. 해당 회원이 새로고침하면 적용됩니다.'));
+      };
       body.querySelectorAll('[data-join]').forEach((b) => b.onclick = async () => {
         const ok = await confirmDialog({
           title: '학급 참여',

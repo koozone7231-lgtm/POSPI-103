@@ -50,6 +50,17 @@ export const handle = (fn) => async (req) => {
 /** 로그인 허용 도메인(학교 Google Workspace). 'none'이면 제한 없음. firestore.rules 의 allowedEmail() 과 맞춘다 */
 export const ALLOWED_EMAIL_DOMAIN = defineString('ALLOWED_EMAIL_DOMAIN', { default: 'gclass.ice.go.kr' });
 
+/** 최초(최고) 관리자 이메일 목록(쉼표 구분). 배포 설정 functions/.env.<프로젝트ID> 의 ADMIN_EMAILS. 화면에서 해제할 수 없다 */
+export const ADMIN_EMAILS = defineString('ADMIN_EMAILS', { default: '' });
+export const superAdminEmails = () => ADMIN_EMAILS.value().split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+
+/** 관리자로 지정될 이메일인지: ADMIN_EMAILS 또는 관리자 화면에서 추가한 adminEmails/{이메일} */
+export async function isAdminEmail(email) {
+  if (!email) return false;
+  if (superAdminEmails().includes(email)) return true;
+  return (await db.doc(`adminEmails/${email}`).get()).exists;
+}
+
 export function emailAllowed(token) {
   const domain = ALLOWED_EMAIL_DOMAIN.value().trim().toLowerCase();
   if (!domain || domain === 'none') return true;

@@ -5,6 +5,7 @@
 import { randomInt } from 'node:crypto';
 import {
   db, auth, refs, FieldValue, requireAdmin, getSettings, getCards, addEvent, addAdminLog, ensureBootstrap, str,
+  superAdminEmails, ALLOWED_EMAIL_DOMAIN,
 } from './common.js';
 import {
   MarketError, newCompany, splitFounderShares, validateCompanyInput, withDefaults, DEFAULT_SETTINGS, kstParts, round2,
@@ -238,6 +239,48 @@ async function joinClassroom(uid, classroomId) {
   return { ok: true, classroomId, cash: profile.cash };
 }
 
+/**
+ * 관리자 권한 부여·회수
+ *  - uid 지정: 이미 가입한 회원의 역할을 바꾼다(커스텀 클레임도 즉시 갱신, 상대는 새로고침하면 적용).
+ *  - email 지정: 아직 가입하지 않은 사람도 관리자로 예약(adminEmails/{이메일}), 처음 로그인할 때 관리자로 가입된다.
+ *  - ADMIN_EMAILS(최초 관리자)는 해제할 수 없고, 자기 자신의 권한도 해제할 수 없다.
+ */
+async function setAdmin(actor, p) {
+  const grant = p.admin !== false;
+  let uid = str(p.uid, 128);
+  const email = str(p.email, 200).toLowerCase();
+  if (!uid && !email) throw new MarketError('invalid-argument', '회원 또는 이메일을 지정하세요.');
+  if (!uid) {
+    const domain = ALLOWED_EMAIL_DOMAIN.value().trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new MarketError('invalid-argument', '이메일 형식이 올바르지 않습니다.');
+    if (domain && domain !== 'none' && !email.endsWith(`@${domain}`)) throw new MarketError('invalid-argument', `학교 계정(@${domain})만 관리자로 지정할 수 있습니다.`);
+    const q = await db.collection('profiles').where('email', '==', email).limit(1).get();
+    if (!q.empty) uid = q.docs[0].id;
+  }
+  const snap = uid ? await refs.profile(uid).get() : null;
+  if (uid && !snap.exists) throw new MarketError('not-found', '회원을 찾을 수 없습니다.');
+  const prof = snap?.data();
+  const targetEmail = (prof?.email || email).toLowerCase();
+
+  if (!grant) {
+    if (superAdminEmails().includes(targetEmail)) throw new MarketError('failed-precondition', '최초 관리자(배포 설정 ADMIN_EMAILS)는 화면에서 해제할 수 없습니다.');
+    if (uid === actor) throw new MarketError('failed-precondition', '자기 자신의 관리자 권한은 해제할 수 없습니다.');
+    if (prof && !prof.classroomId) throw new MarketError('failed-precondition', '학급에 참여하지 않은 관리자는 해제하면 사용할 수 있는 화면이 없습니다. 해당 관리자가 먼저 학급에 참여해야 합니다.');
+  }
+  if (targetEmail) {
+    if (grant) await db.doc(`adminEmails/${targetEmail}`).set({ email: targetEmail, addedBy: actor, createdAt: ts() });
+    else await db.doc(`adminEmails/${targetEmail}`).delete();
+  }
+  if (prof) {
+    const role = grant ? 'admin' : 'student';
+    await refs.profile(uid).update({ role });
+    await refs.publicProfile(uid).set({ role }, { merge: true });
+    await auth.setCustomUserClaims(uid, { classroomId: prof.classroomId || null, ...(grant ? { admin: true } : {}) });
+  }
+  await addAdminLog(null, actor, grant ? 'grant_admin' : 'revoke_admin', { uid: uid || null, email: targetEmail || null });
+  return { ok: true, uid: uid || null, email: targetEmail, pending: !prof };
+}
+
 export async function adminAction(req) {
   const actor = await requireAdmin(req);
   await ensureBootstrap();
@@ -268,6 +311,7 @@ export async function adminAction(req) {
       await addAdminLog(null, actor, 'regenerate_invite', { classroomId: p.classroomId });
       return { inviteCode: code };
     }
+    case 'setAdmin': return setAdmin(actor, p);
     case 'suspendUser': {
       const uid = str(p.uid, 128);
       await refs.profile(uid).update({ suspended: !!p.suspended });

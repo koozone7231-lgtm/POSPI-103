@@ -54,6 +54,8 @@ service cloud.firestore {
     match /votes/{id} { allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid); }
 
     match /roster/{id} { allow read: if isAdmin(); }
+    // 관리자로 예약된 이메일(가입 전 지정): 관리자만 읽기, 쓰기는 서버 함수만
+    match /adminEmails/{id} { allow read: if isAdmin(); }
     match /adminLogs/{id} { allow read: if isAdmin(); }
   }
 }

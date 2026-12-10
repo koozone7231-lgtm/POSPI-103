@@ -468,6 +468,11 @@ export const demoBackend = {
       case 'companies': return clone(Object.values(state.companies));
       case 'logs': return clone(state.adminLogs.slice(-100).reverse());
       case 'roster': return clone(Object.values(state.roster));
+      case 'admins': {
+        const admins = Object.values(state.profiles).filter((p) => p.role === 'admin');
+        const joined = new Set(admins.map((a) => a.email));
+        return clone({ admins, pending: Object.keys(state.adminEmails || {}).filter((e) => !joined.has(e)) });
+      }
       default: return [];
     }
   },
@@ -514,6 +519,20 @@ function setFounders(companyId, uids, actor) {
 function adminAction(actor, action, p) {
   const s = S();
   switch (action) {
+    case 'setAdmin': {
+      const grant = p.admin !== false;
+      let target = p.uid ? state.profiles[p.uid] : Object.values(state.profiles).find((x) => x.email === String(p.email || '').trim().toLowerCase());
+      const email = (target?.email || String(p.email || '').trim().toLowerCase());
+      if (!target && !/^[^@\s]+@[^@\s]+$/.test(email)) throw err('invalid-argument', '이메일 형식이 올바르지 않습니다.');
+      if (!grant && target?.id === actor) throw err('failed-precondition', '자기 자신의 관리자 권한은 해제할 수 없습니다.');
+      if (!grant && target?.id === 'admin') throw err('failed-precondition', '최초 관리자(배포 설정 ADMIN_EMAILS)는 화면에서 해제할 수 없습니다.');
+      if (!grant && target && !target.classroomId) throw err('failed-precondition', '학급에 참여하지 않은 관리자는 해제하면 사용할 수 있는 화면이 없습니다. 해당 관리자가 먼저 학급에 참여해야 합니다.');
+      state.adminEmails ||= {};
+      if (grant) state.adminEmails[email] = true; else delete state.adminEmails[email];
+      if (target) target.role = grant ? 'admin' : 'student';
+      adminLog(actor, grant ? 'grant_admin' : 'revoke_admin', { email });
+      return { ok: true, email, pending: !target };
+    }
     case 'joinClassroom': {
       const me = state.profiles[actor];
       const cls = state.classrooms[p.classroomId];

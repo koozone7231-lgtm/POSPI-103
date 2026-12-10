@@ -225,6 +225,33 @@ test('관리자도 학급 참여자로 등록: 초기 자금 1회, 거래, 순�
   assert.equal((await call(admin, 'admin', { action: 'postNotice', message: '참여 후에도 관리자' })).ok, true);
 });
 
+test('관리자 권한 부여·회수: 가입한 회원, 이메일 예약, 자기 자신 해제 불가, 학생은 불가', async () => {
+  const admin = ctx.admin;
+  const u = ctx.s[7];
+  assert.equal(await codeOf(call(ctx.s[0], 'admin', { action: 'setAdmin', uid: u.uid, admin: true })), 'permission-denied');
+  await call(admin, 'admin', { action: 'setAdmin', uid: u.uid, admin: true });
+  assert.equal((await profile(u.uid)).role, 'admin');
+  assert.equal((await call(u, 'admin', { action: 'postNotice', message: '새 관리자 공지' })).ok, true);
+  assert.equal(await codeOf(call(u, 'admin', { action: 'setAdmin', uid: u.uid, admin: false })), 'failed-precondition');
+  await call(admin, 'admin', { action: 'setAdmin', uid: u.uid, admin: false });
+  assert.equal((await profile(u.uid)).role, 'student');
+  assert.equal(await codeOf(call(u, 'admin', { action: 'postNotice', message: 'x' })), 'permission-denied');
+  // 가입 전 이메일로 지정 → 처음 로그인 시 초대 코드 없이 관리자로 가입
+  assert.equal(await codeOf(call(admin, 'admin', { action: 'setAdmin', email: 'x@gmail.com', admin: true })), 'invalid-argument');
+  const r = await call(admin, 'admin', { action: 'setAdmin', email: 'newteacher@gclass.ice.go.kr', admin: true });
+  assert.equal(r.pending, true);
+  const t = await signUp('newteacher@gclass.ice.go.kr');
+  await call(t, 'registerProfile', { nickname: '새선생님', inviteCode: '' });
+  const tp = await profile(t.uid);
+  assert.equal(tp.role, 'admin');
+  assert.equal(tp.classroomId, null);
+  assert.equal(tp.cash, 0);
+  // 학급 미참여 관리자는 해제 불가(사용할 화면이 없어짐)
+  assert.equal(await codeOf(call(admin, 'admin', { action: 'setAdmin', uid: t.uid, admin: false })), 'failed-precondition');
+  const logs = await db.collection('adminLogs').where('action', 'in', ['grant_admin', 'revoke_admin']).get();
+  assert.ok(logs.size >= 3);
+});
+
 test('시나리오 12: 폐장 후 거래 거부', async () => {
   await call(ctx.admin, 'admin', { action: 'setMarketStatus', status: 'closed' });
   assert.equal(await codeOf(call(ctx.s[7], 'placeTrade', { companyId: ctx.B, side: 'buy', quantity: 1 })), 'failed-precondition');
