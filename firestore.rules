@@ -1,5 +1,5 @@
 rules_version = '2';
-// STARTUP EXCHANGE 보안 규칙
+// POSPI 103 보안 규칙
 // - 클라이언트는 어떤 문서도 직접 쓸 수 없다. 모든 변경은 Cloud Functions(Admin SDK)가 검증 후 수행한다.
 // - 읽기는 학교 계정(@gclass.ice.go.kr) + 같은 학급 데이터로 제한하고, 잔액·보유 주식·투표 내역은 본인과 관리자만 읽는다.
 service cloud.firestore {

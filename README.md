@@ -1,4 +1,4 @@
-# STARTUP EXCHANGE
+# POSPI 103
 
 **Build Companies. Trade Ideas. Shape the Market.**
 

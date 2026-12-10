@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "STARTUP EXCHANGE — 고등학교 진로 프로젝트용 실시간 스타트업 모의 주식시장",
+  "description": "POSPI 103 — 고등학교 진로 프로젝트용 실시간 스타트업 모의 주식시장",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

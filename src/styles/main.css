@@ -1,4 +1,4 @@
-/* STARTUP EXCHANGE — 디자인 시스템 (상승=녹색, 하락=빨강, 핵심=블루)
+/* POSPI 103 — 디자인 시스템 (상승=녹색, 하락=빨강, 핵심=블루)
    테마: 라이트(기본) / 다크. <html data-theme="dark"> 이면 다크. 선택은 이 기기 localStorage('sx-theme')에 저장 */
 :root {
   --radius: 14px;
@@ -87,7 +87,8 @@
 
 .theme-toggle .ico { width: 18px; height: 18px; }
 .theme-toggle.with-label { display: inline-flex; align-items: center; gap: 6px; }
-.auth-tools { display: flex; justify-content: flex-end; }
+.auth-tools { position: fixed; top: 16px; right: 16px; z-index: 50; }
+.auth-tools .theme-toggle { background: var(--panel); box-shadow: var(--shadow); }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }

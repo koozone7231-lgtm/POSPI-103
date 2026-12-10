@@ -13,7 +13,7 @@ const googleSvg = `<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="
 function hero() {
   return `
     <section class="auth-hero">
-      <div class="brand"><span class="brand-mark">${icon('chart-line')}</span><span class="brand-text">${APP.subtitle}</span></div>
+      <span class="brand-mark big">${icon('chart-line')}</span>
       <h1 class="hero-title">${APP.name}</h1>
       <p class="hero-slogan">${APP.slogan}</p>
       <p>우리 반 스타트업에 투자하고, 내 회사를 키우고, 시장을 움직여 보세요. 7일 동안 운영되는 실시간 모의 주식시장입니다.</p>
@@ -22,9 +22,6 @@ function hero() {
         <li>${icon('briefcase-business')}<span><b>경영 카드</b> 매일 배정되는 카드 3장 중 하나를 팀이 투표로 선택합니다</span></li>
         <li>${icon('trophy')}<span><b>순위 경쟁</b> 총자산과 수익률로 최고의 투자자를 가립니다</span></li>
       </ul>
-      <div class="hero-ticker" aria-hidden="true">
-        <span>NEDU <em class="up">▲ 2.4%</em></span><span>GRLP <em class="down">▼ 0.8%</em></span><span>FDBG <em class="up">▲ 1.1%</em></span><span>MDON <em class="up">▲ 3.0%</em></span>
-      </div>
     </section>`;
 }
 

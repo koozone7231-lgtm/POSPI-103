@@ -1,5 +1,5 @@
 /**
- * STARTUP EXCHANGE Cloud Functions (2세대, 서울 리전)
+ * POSPI 103 Cloud Functions (2세대, 서울 리전)
  * 잔액·주식·주가·카드·투표는 모두 이 함수들만 변경한다(Firestore 규칙은 클라이언트 쓰기를 전면 차단).
  */
 import { onCall } from 'firebase-functions/v2/https';
