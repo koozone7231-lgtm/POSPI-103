@@ -74,7 +74,7 @@ export function renderLogin(root, { backend, complete = false, user = null, onDo
       <p class="muted">${esc(u?.email || '')} 계정으로 로그인했습니다. 닉네임과 선생님께 받은 학급 초대 코드를 입력하면 초기 자금 100,000원을 받고 바로 시작할 수 있어요.</p>
       <form class="auth-form" data-form="complete" novalidate>
         <label class="field"><span>닉네임 <small>(순위표에 공개)</small></span><div class="input-ico">${icon('user')}<input class="input" name="nickname" maxlength="20" value="${esc(u?.displayName || '')}" required /></div></label>
-        <label class="field"><span>학급 초대 코드</span><div class="input-ico">${icon('key-round')}<input class="input upper" name="inviteCode" autocomplete="off" required /></div></label>
+        <label class="field"><span>학급 초대 코드</span><div class="input-ico">${icon('key-round')}<input class="input upper" name="inviteCode" autocomplete="off" placeholder="선생님(관리자) 계정은 비워 두세요" /></div></label>
         <p class="form-error" data-error></p>
         <button class="btn btn-primary btn-lg w-full" type="submit">${icon('rocket')} 시작하기</button>
         <button class="btn btn-ghost w-full" type="button" data-cancel>다른 Google 계정으로 로그인</button>
@@ -90,7 +90,7 @@ export function renderLogin(root, { backend, complete = false, user = null, onDo
       e.preventDefault();
       const fd = Object.fromEntries(new FormData(form));
       const errEl = form.querySelector('[data-error]');
-      const first = [validateNickname(fd.nickname), validateInvite(fd.inviteCode)].find(Boolean);
+      const first = [validateNickname(fd.nickname), String(fd.inviteCode || '').trim() ? validateInvite(fd.inviteCode) : null].find(Boolean);
       if (first) { errEl.textContent = first; return; }
       errEl.textContent = '';
       await withBusy(form.querySelector('[type=submit]'), async () => {
