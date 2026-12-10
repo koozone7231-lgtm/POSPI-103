@@ -144,7 +144,7 @@ export default {
           <form id="a-settings" class="settings-grid">
             ${SETTING_FIELDS.map(([k, label, type, step, structure]) => (type === 'checkbox' ? `
               <label class="field"><span>${label}</span>
-                <span class="check input-like"><input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''} /><span>${s[k] ? '켜짐' : '꺼짐'} — 개장 중에 정해진 간격마다 서버가 각 기업 주가를 ± 최대 폭 안에서 무작위로 바꿉니다(일일 ±한도·최저가 유지)</span></span>
+                <span class="check input-like"><input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''} /><span><b data-state-for="${k}">${s[k] ? '켜짐' : '꺼짐'}</b> — 개장 중에 정해진 간격마다 서버가 각 기업 주가를 ± 최대 폭 안에서 무작위로 바꿉니다(일일 ±한도·최저가 유지)</span></span>
               </label>` : `
               <label class="field"><span>${label}</span>
                 <input class="input" name="${k}" type="${type}" ${step ? `step="${step}"` : ''} value="${esc(s[k] ?? '')}" ${structure && locked ? 'disabled' : ''} />
@@ -152,6 +152,10 @@ export default {
             <div class="form-actions"><button class="btn btn-primary" type="submit">${icon('check')} 설정 저장</button></div>
           </form>
         </div>`;
+      body.querySelectorAll('#a-settings input[type=checkbox]').forEach((cb) => cb.addEventListener('change', () => {
+        const label = body.querySelector(`[data-state-for="${cb.name}"]`);
+        if (label) label.textContent = cb.checked ? '켜짐' : '꺼짐';
+      }));
       body.querySelector('#a-settings').onsubmit = (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
