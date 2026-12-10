@@ -129,7 +129,7 @@ test('카드 실행: 자금 차감, 지표 상승(최대 100), 주가 = 이전 �
   assert.equal(r.company.capital, 82000);
   assert.equal(r.company.metrics.technology, 60);
   assert.equal(r.company.compositeScore, compositeScore({ ...c.metrics, technology: 60 }));
-  const expected = Math.round(10200 * (basePrice(r.company.compositeScore, S) / basePrice(50, S)) * 100) / 100;
+  const expected = Math.round(10200 * (basePrice(r.company.compositeScore, S) / basePrice(50, S)));
   assert.equal(r.company.currentPrice, expected);
   assert.equal(r.company.cardUses.rnd, 1);
   const capped = applyCard({ company: { ...c, metrics: { ...c.metrics, technology: 95 } }, card: rndCard, settings: S });

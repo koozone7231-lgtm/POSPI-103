@@ -51,7 +51,7 @@ const profile = async (uid) => (await db.doc(`profiles/${uid}`).get()).data();
 const ctx = {};
 
 test('준비: 관리자·학급·학생·기업 생성 및 개장', async () => {
-  const admin = await signUp('admin@test.local');
+  const admin = await signUp('admin@gclass.ice.go.kr');
   await db.doc(`profiles/${admin.uid}`).set({ nickname: '선생님', email: admin.email, role: 'admin', classroomId: null, cash: 0, initialCash: 0, realizedPnl: 0, suspended: false });
   await auth.setCustomUserClaims(admin.uid, { admin: true, classroomId: null });
   ctx.admin = admin;
@@ -60,13 +60,17 @@ test('준비: 관리자·학급·학생·기업 생성 및 개장', async () => 
   ctx.invite = cls.inviteCode;
   ctx.classroomId = cls.id;
 
+  // 학교 도메인이 아닌 계정은 서버 함수도 거부
+  const gm = await signUp('someone@gmail.com');
+  assert.equal(await codeOf(call(gm, 'registerProfile', { nickname: 'g', inviteCode: ctx.invite })), 'permission-denied');
+
   // 잘못된 초대 코드
-  const bad = await signUp('bad@test.local');
+  const bad = await signUp('bad@gclass.ice.go.kr');
   assert.equal(await codeOf(call(bad, 'registerProfile', { nickname: 'bad', inviteCode: 'NOPE99' })), 'invalid-argument');
 
   ctx.s = [];
   for (let i = 1; i <= 8; i += 1) {
-    const u = await signUp(`s${i}@test.local`);
+    const u = await signUp(`s${i}@gclass.ice.go.kr`);
     await call(u, 'registerProfile', { nickname: `학생${i}`, inviteCode: ctx.invite });
     ctx.s.push(u);
   }
@@ -212,7 +216,7 @@ test('보안 규칙: 클라이언트는 잔액·보유·거래를 직접 쓰거�
   });
   const me = ctx.s[6].uid;
   const other = ctx.s[7].uid;
-  const cdb = env.authenticatedContext(me, { classroomId: ctx.classroomId }).firestore();
+  const cdb = env.authenticatedContext(me, { classroomId: ctx.classroomId, email: 's7@gclass.ice.go.kr', email_verified: true }).firestore();
   await assertSucceeds(getDoc(doc(cdb, 'profiles', me)));
   await assertFails(getDoc(doc(cdb, 'profiles', other)));
   await assertFails(updateDoc(doc(cdb, 'profiles', me), { cash: 99999999 }));
@@ -224,10 +228,15 @@ test('보안 규칙: 클라이언트는 잔액·보유·거래를 직접 쓰거�
   await assertFails(getDoc(doc(cdb, 'holdings', `${other}_${ctx.B}`)));
   await assertSucceeds(getDoc(doc(cdb, 'companies', ctx.A)));
   await assertFails(getDoc(doc(cdb, 'offers', `${ctx.A}_${ctx.day}`))); // 비창업자
-  const founder = env.authenticatedContext(ctx.s[0].uid, { classroomId: ctx.classroomId }).firestore();
+  const founder = env.authenticatedContext(ctx.s[0].uid, { classroomId: ctx.classroomId, email: 's1@gclass.ice.go.kr', email_verified: true }).firestore();
   await assertSucceeds(getDoc(doc(founder, 'offers', `${ctx.A}_${ctx.day}`)));
   await assertFails(getDoc(doc(cdb, 'adminLogs', 'x')));
-  const outsider = env.authenticatedContext('zzz', { classroomId: 'other' }).firestore();
+  const outsider = env.authenticatedContext('zzz', { classroomId: 'other', email: 'z@gclass.ice.go.kr', email_verified: true }).firestore();
   await assertFails(getDoc(doc(outsider, 'companies', ctx.A)));
+  // 학교 도메인이 아닌 계정(개인 Gmail)·미인증 이메일은 같은 학급 클레임이 있어도 읽기 불가
+  const gmail = env.authenticatedContext(me, { classroomId: ctx.classroomId, email: 'someone@gmail.com', email_verified: true }).firestore();
+  await assertFails(getDoc(doc(gmail, 'companies', ctx.A)));
+  const unverified = env.authenticatedContext(me, { classroomId: ctx.classroomId, email: 's7@gclass.ice.go.kr', email_verified: false }).firestore();
+  await assertFails(getDoc(doc(unverified, 'settings', 'market')));
   await env.cleanup();
 });

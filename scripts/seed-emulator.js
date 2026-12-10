@@ -1,10 +1,10 @@
 /**
  * 예시 데이터 생성(Firebase 에뮬레이터 전용)
- *   1) functions/.env.local 에 ADMIN_EMAILS=admin@demo.local 작성
+ *   1) functions/.env.local 에 ADMIN_EMAILS=admin@gclass.ice.go.kr 작성
  *   2) npm run emulators      3) npm run seed:emulator      4) npm run dev (VITE_USE_EMULATORS=true)
  *
  * 예시 학급(isDemo: true), 예시 스타트업 4개, 학생 명단(roster)을 만듭니다.
- * 앱에서 "Google 계정으로 로그인" → 에뮬레이터 창에서 "Add new account"로 student1@demo.local 같은
+ * 앱에서 "Google 계정으로 로그인" → 에뮬레이터 창에서 "Add new account"로 student1@gclass.ice.go.kr 같은
  * 이메일을 입력해 로그인하고 초대 코드 DEMO2026을 입력하면, 명단에 따라 닉네임과 창업팀이 자동 배정됩니다.
  * 예시 학급의 데이터는 실제 학급과 섞이지 않으며 예시 학생은 실제 학급의 순위에 포함되지 않습니다.
  */
@@ -39,16 +39,16 @@ for (const t of TEAMS) {
   await db.doc(`companies/${id}`).set({ ...company, createdAt: ts, updatedAt: ts });
   await db.collection('ticks').add({ companyId: id, classroomId: 'demo', price: company.currentPrice, reason: 'init', createdAt: ts });
   for (const nickname of t.team) {
-    const email = `student${n}@demo.local`;
+    const email = `student${n}@gclass.ice.go.kr`;
     await db.doc(`roster/demo_${encodeURIComponent(email)}`).set({ classroomId: 'demo', email, nickname, companyTicker: t.ticker, createdAt: ts });
     n += 1;
   }
 }
 for (const nickname of ['송태윤', '문지우']) {
-  const email = `student${n}@demo.local`;
+  const email = `student${n}@gclass.ice.go.kr`;
   await db.doc(`roster/demo_${encodeURIComponent(email)}`).set({ classroomId: 'demo', email, nickname, companyTicker: null, createdAt: ts });
   n += 1;
 }
-console.log(`예시 데이터 생성 완료: 학급 초대 코드 DEMO2026, 명단 student1~${n - 1}@demo.local`);
-console.log('관리자: functions/.env.local 의 ADMIN_EMAILS 이메일(예: admin@demo.local)로 Google 로그인하세요.');
+console.log(`예시 데이터 생성 완료: 학급 초대 코드 DEMO2026, 명단 student1~${n - 1}@gclass.ice.go.kr`);
+console.log('관리자: functions/.env.local 의 ADMIN_EMAILS 이메일(예: admin@gclass.ice.go.kr)로 Google 로그인하세요.');
 process.exit(0);

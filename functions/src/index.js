@@ -13,7 +13,8 @@ import { executeTrade, assertCanVote, MarketError, round2, kstParts } from './en
 import { runScheduler } from './market.js';
 import { adminAction } from './admin.js';
 
-setGlobalOptions({ region: REGION, maxInstances: 10 });
+// 비용 최소화: 인스턴스 최대 2개(한 인스턴스가 동시 요청 여러 개를 처리), 메모리 256MiB, 평소에는 0개(대기 비용 없음)
+setGlobalOptions({ region: REGION, maxInstances: 2, memory: '256MiB', minInstances: 0 });
 
 /** 관리자로 자동 지정할 이메일 목록(쉼표 구분). 배포 시 입력 */
 const ADMIN_EMAILS = defineString('ADMIN_EMAILS', { default: '' });
@@ -241,8 +242,11 @@ export const getLeaderboard = onCall(handle(async (req) => {
 // ───────────────────────── 관리자 ─────────────────────────
 export const admin = onCall({ timeoutSeconds: 300 }, handle(adminAction));
 
-// ───────────────────────── 스케줄러(매분, Asia/Seoul) ─────────────────────────
-export const marketTick = onSchedule({ schedule: 'every 1 minutes', timeZone: 'Asia/Seoul', retryCount: 0 }, async () => {
+// ───────────────────────── 스케줄러(5분마다, Asia/Seoul) ─────────────────────────
+// 운영일 시작(00:05)·투표 마감(21:00)·개장/폐장을 처리한다. 할 일이 없으면 설정 문서 1건만 읽고 끝난다.
+// 5분 간격 = 한 달 약 8,600회 실행으로 무료 사용량 안. 투표 마감 시각 이후의 투표는 castVote 가 시각으로 거부하므로
+// 실행이 몇 분 늦어도 결과는 같다.
+export const marketTick = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Seoul', retryCount: 0, memory: '256MiB', maxInstances: 1 }, async () => {
   await ensureBootstrap();
   const done = await runScheduler(new Date());
   if (done.length) console.log('scheduler', done.join(', '));

@@ -1,10 +1,16 @@
 rules_version = '2';
 // STARTUP EXCHANGE 보안 규칙
 // - 클라이언트는 어떤 문서도 직접 쓸 수 없다. 모든 변경은 Cloud Functions(Admin SDK)가 검증 후 수행한다.
-// - 읽기는 같은 학급 데이터로 제한하고, 잔액·보유 주식·투표 내역은 본인과 관리자만 읽는다.
+// - 읽기는 학교 계정(@gclass.ice.go.kr) + 같은 학급 데이터로 제한하고, 잔액·보유 주식·투표 내역은 본인과 관리자만 읽는다.
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
+    // 학교 도메인(@gclass.ice.go.kr)의 인증된 Google 계정만 읽기 허용. 바꾸려면 functions 의 ALLOWED_EMAIL_DOMAIN 과 .env 도 함께.
+    function allowedEmail() {
+      return request.auth.token.email is string
+        && request.auth.token.email.lower().matches('.*@gclass[.]ice[.]go[.]kr$')
+        && request.auth.token.email_verified == true;
+    }
+    function signedIn() { return request.auth != null && allowedEmail(); }
     function isAdmin() { return signedIn() && request.auth.token.admin == true; }
     function myClass() { return request.auth.token.classroomId; }
     function sameClass(data) { return signedIn() && data.classroomId != null && data.classroomId == myClass(); }

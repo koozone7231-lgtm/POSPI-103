@@ -2,7 +2,7 @@ import { icon, renderIcons } from '../components/icons.js';
 import { toast, toastError, withBusy } from '../components/notification.js';
 import { esc } from '../utils/format.js';
 import { validateNickname, validateInvite } from '../utils/validation.js';
-import { MODE, APP } from '../config.js';
+import { MODE, APP, allowedEmailDomain } from '../config.js';
 
 const REMEMBER_KEY = 'sx-remember';
 const rememberDefault = () => localStorage.getItem(REMEMBER_KEY) !== 'false';
@@ -53,7 +53,7 @@ export function renderLogin(root, { backend, complete = false, user = null, onDo
           ${complete ? completeForm(user) : `
             <div class="auth-welcome">
               <h2>시작하기</h2>
-              <p class="muted">학교에서 사용하는 Google 계정으로 로그인하세요. 처음이라면 닉네임과 학급 초대 코드를 한 번만 입력하면 됩니다.</p>
+              <p class="muted">학교 Google 계정(<b>@${allowedEmailDomain || 'gclass.ice.go.kr'}</b>)으로 로그인하세요. 처음이라면 닉네임과 학급 초대 코드를 한 번만 입력하면 됩니다.</p>
             </div>
             <button class="btn btn-google w-full" data-google>${googleSvg}<span>Google 계정으로 로그인</span></button>
             <div class="form-row">${rememberBox()}</div>

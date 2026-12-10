@@ -75,7 +75,7 @@ export default {
           </div>
           <div class="card">
             <div class="card-head"><h3>${icon('clock')} 자동 처리 / 수동 실행</h3></div>
-            <p class="muted small">실제 서비스에서는 서버 스케줄러(Cloud Scheduler)가 매분 확인해 <b>${s.dayOpenTime}</b>에 운영일을 시작하고 <b>${s.voteCloseTime}</b>에 투표를 마감·실행합니다. 같은 날 작업은 중복 실행되지 않습니다. 스케줄러가 없는 개발 환경에서는 아래 버튼으로 수동 실행하세요(서버에서 관리자 권한을 다시 검사합니다).</p>
+            <p class="muted small">실제 서비스에서는 서버 스케줄러(Cloud Scheduler)가 5분마다 확인해 <b>${s.dayOpenTime}</b>에 운영일을 시작하고 <b>${s.voteCloseTime}</b>에 투표를 마감·실행합니다. 같은 날 작업은 중복 실행되지 않습니다. 스케줄러가 없는 개발 환경에서는 아래 버튼으로 수동 실행하세요(서버에서 관리자 권한을 다시 검사합니다).</p>
             <div class="btn-grid">
               <button class="btn btn-primary" data-run="open">${icon('calendar-days')} 오늘 운영일 시작</button>
               <button class="btn btn-ghost" data-run="next">${icon('rocket')} 다음 날 운영일 시작(테스트)</button>

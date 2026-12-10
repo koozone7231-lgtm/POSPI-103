@@ -4,6 +4,7 @@
  * 서버(Cloud Functions 트랜잭션)와 로컬 데모 모드가 같은 규칙을 쓰도록
  * 모든 계산과 검증을 이 파일에 모아 둔다. 이 파일은 DB에 접근하지 않는다.
  * 호출하는 쪽이 문서를 읽어 넘기고, 반환된 변경 사항을 원자적으로 기록한다.
+ * 금액·주가는 정수(원) 단위다.
  */
 
 export const METRICS = ['technology', 'product', 'brand', 'satisfaction', 'reputation', 'scalability'];
@@ -57,8 +58,9 @@ export class MarketError extends Error {
   }
 }
 
+/** 금액·주가는 정수 원 단위 */
+export const won = (n) => Math.round(Number(n));
 export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
-export const round4 = (n) => Math.round((Number(n) + Number.EPSILON) * 10000) / 10000;
 
 export function withDefaults(settings) {
   return { ...DEFAULT_SETTINGS, ...(settings || {}) };
@@ -112,11 +114,12 @@ export function priceImpact(amount, settings) {
   return Math.min(s.maxImpact, (amount / 100000) * s.impactPer100k);
 }
 
+/** 일일 ±제한과 최저가를 적용한 뒤 정수(원)로 반올림 */
 export function clampPrice(price, dayOpenPrice, settings) {
   const s = withDefaults(settings);
   const hi = dayOpenPrice * (1 + s.dailyLimit);
   const lo = Math.max(s.minPrice, dayOpenPrice * (1 - s.dailyLimit));
-  return round2(Math.min(hi, Math.max(lo, Math.max(s.minPrice, price))));
+  return Math.round(Math.min(hi, Math.max(lo, price)));
 }
 
 // ───────────────────────── 기업 생성 / 창업자 지분 ─────────────────────────
@@ -125,7 +128,7 @@ export function newCompany(input, settings) {
   const s = withDefaults(settings);
   const totalShares = s.totalShares;
   const founderShares = Math.round(totalShares * s.founderRatio);
-  const capital = round2(input.initialCapital ?? s.initialCompanyCapital);
+  const capital = won(input.initialCapital ?? s.initialCompanyCapital);
   const metrics = defaultMetrics();
   return {
     classroomId: input.classroomId,
@@ -183,9 +186,9 @@ export function supplyIsValid(company) {
 /** 매수/매도 화면용 미리보기(검증 없이 계산만) */
 export function quoteTrade({ side, quantity, price, settings }) {
   const s = withDefaults(settings);
-  const amount = round2(quantity * price);
-  const fee = round2(amount * s.feeRate);
-  const total = side === 'buy' ? round2(amount + fee) : round2(amount - fee);
+  const amount = quantity * price;
+  const fee = Math.round(amount * s.feeRate);
+  const total = side === 'buy' ? amount + fee : amount - fee;
   return { amount, fee, total };
 }
 
@@ -212,7 +215,7 @@ export function maxSellQuantity({ holdingQty, price, settings }) {
   const s = withDefaults(settings);
   if (!(price > 0)) return 0;
   let q = Math.min(holdingQty, Math.floor(s.maxTradeAmount / price));
-  while (q > 0 && round2(q * price) > s.maxTradeAmount) q -= 1;
+  while (q > 0 && q * price > s.maxTradeAmount) q -= 1;
   return Math.max(0, q);
 }
 
@@ -245,13 +248,13 @@ export function executeTrade({ settings, day, company, profile, holding, uid, si
   if (tc >= s.dailyTradeLimit) throw new MarketError('resource-exhausted', `하루 거래 횟수(${s.dailyTradeLimit}회)를 모두 사용했습니다.`);
 
   // 6. 가격·수수료
-  const price = round2(company.currentPrice);
+  const price = company.currentPrice;
   const { amount, fee, total } = quoteTrade({ side, quantity, price, settings: s });
   if (amount > s.maxTradeAmount) throw new MarketError('invalid-argument', `1회 거래 한도(${s.maxTradeAmount.toLocaleString('ko-KR')}원)를 초과했습니다.`);
 
   const held = holding?.quantity ?? 0;
   const avg = holding?.avgPrice ?? 0;
-  let cash = round2(profile.cash);
+  let cash = profile.cash;
   let newQty;
   let newAvg;
   let realized = 0;
@@ -261,17 +264,17 @@ export function executeTrade({ settings, day, company, profile, holding, uid, si
   if (side === 'buy') {
     if (exchangeShares < quantity) throw new MarketError('failed-precondition', `거래소 잔여 물량이 부족합니다. (남은 물량 ${exchangeShares}주)`);
     if (cash < total) throw new MarketError('failed-precondition', '보유 현금이 부족합니다.');
-    cash = round2(cash - total);
+    cash -= total;
     newQty = held + quantity;
-    newAvg = round4((avg * held + amount) / newQty);
+    newAvg = round2((avg * held + amount) / newQty);
     exchangeShares -= quantity;
     investorShares += quantity;
   } else {
     if (held < quantity) throw new MarketError('failed-precondition', `보유 수량(${held}주)보다 많이 매도할 수 없습니다.`);
-    cash = round2(cash + total);
+    cash += total;
     newQty = held - quantity;
     newAvg = newQty === 0 ? 0 : avg;
-    realized = round2((price - avg) * quantity - fee);
+    realized = Math.round((price - avg) * quantity - fee);
     exchangeShares += quantity;
     investorShares -= quantity;
   }
@@ -286,7 +289,7 @@ export function executeTrade({ settings, day, company, profile, holding, uid, si
     investorShares,
     currentPrice: priceAfter,
     volumeToday: (company.volumeToday || 0) + quantity,
-    amountToday: round2((company.amountToday || 0) + amount),
+    amountToday: (company.amountToday || 0) + amount,
     tradesToday: (company.tradesToday || 0) + 1,
     volumeTotal: (company.volumeTotal || 0) + quantity,
   };
@@ -305,7 +308,7 @@ export function executeTrade({ settings, day, company, profile, holding, uid, si
     company: nextCompany,
     profile: {
       cash,
-      realizedPnl: round2((profile.realizedPnl || 0) + realized),
+      realizedPnl: Math.round((profile.realizedPnl || 0) + realized),
       tradeCount: { dayId: day.id, count: tc + 1 },
     },
     holding: { quantity: newQty, avgPrice: newAvg },
@@ -389,14 +392,14 @@ export function applyCard({ company, card, settings }) {
   const scoreBefore = compositeScore(metrics);
   metrics[card.metric] = Math.min(100, Math.max(0, metrics[card.metric] + card.effect));
   const scoreAfter = compositeScore(metrics);
-  const priceBefore = round2(company.currentPrice);
+  const priceBefore = company.currentPrice;
   const baseBefore = basePrice(scoreBefore, s);
   const baseAfter = basePrice(scoreAfter, s);
-  const priceAfter = round2(Math.max(s.minPrice, priceBefore * (baseAfter / baseBefore)));
+  const priceAfter = Math.max(s.minPrice, Math.round(priceBefore * (baseAfter / baseBefore)));
   return {
     status: 'executed',
     company: {
-      capital: round2(company.capital - card.cost),
+      capital: company.capital - card.cost,
       metrics,
       compositeScore: scoreAfter,
       currentPrice: priceAfter,

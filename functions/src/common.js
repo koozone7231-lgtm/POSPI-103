@@ -2,6 +2,7 @@ import { initializeApp, getApps } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { HttpsError } from 'firebase-functions/v2/https';
+import { defineString } from 'firebase-functions/params';
 import { MarketError, withDefaults, DEFAULT_SETTINGS, DEFAULT_CARDS } from './engine.js';
 
 if (!getApps().length) initializeApp();
@@ -46,8 +47,22 @@ export const handle = (fn) => async (req) => {
   }
 };
 
+/** 로그인 허용 도메인(학교 Google Workspace). 'none'이면 제한 없음. firestore.rules 의 allowedEmail() 과 맞춘다 */
+export const ALLOWED_EMAIL_DOMAIN = defineString('ALLOWED_EMAIL_DOMAIN', { default: 'gclass.ice.go.kr' });
+
+export function emailAllowed(token) {
+  const domain = ALLOWED_EMAIL_DOMAIN.value().trim().toLowerCase();
+  if (!domain || domain === 'none') return true;
+  const email = String(token?.email || '').toLowerCase();
+  const verified = token?.email_verified === true || process.env.FUNCTIONS_EMULATOR === 'true';
+  return verified && email.endsWith(`@${domain}`);
+}
+
 export function requireAuth(req) {
   if (!req.auth?.uid) throw new MarketError('unauthenticated', '로그인이 필요합니다.');
+  if (!emailAllowed(req.auth.token)) {
+    throw new MarketError('permission-denied', `학교 계정(@${ALLOWED_EMAIL_DOMAIN.value()})으로만 이용할 수 있습니다.`);
+  }
   return req.auth.uid;
 }
 

@@ -5,7 +5,7 @@
 고등학교 진로 프로젝트용 **실시간 스타트업 모의 주식시장**입니다. 약 31명의 학생이 4~5명 창업팀으로 스타트업을 운영하면서, 7일 동안 서로의 회사 주식을 사고팔고, 매일 배정되는 경영 카드를 투표로 골라 회사를 키웁니다.
 
 - 프론트엔드: HTML5 · CSS3 · Vanilla JavaScript · Vite · Chart.js · Lucide Icons
-- 백엔드: **Firebase** — Authentication(**Google 로그인 전용**), Cloud Firestore(실시간 구독), Cloud Functions 2세대(거래·투표·관리자 처리), Cloud Scheduler(매분 자동 처리)
+- 백엔드: **Firebase** — Authentication(**Google 로그인 전용**), Cloud Firestore(실시간 구독), Cloud Functions 2세대(거래·투표·관리자 처리), Cloud Scheduler(5분마다 자동 처리)
 - 모든 화면은 한국어, PC와 모바일(하단 내비게이션) 지원
 
 ---
@@ -34,21 +34,23 @@ npm run dev        # http://localhost:5173
 ### 1. Firebase 프로젝트 준비
 
 1. [Firebase 콘솔](https://console.firebase.google.com)에서 프로젝트를 만듭니다.
-2. **요금제를 Blaze(종량제)로 변경**합니다. Cloud Functions 배포와 예약 실행(Cloud Scheduler)에 필요합니다. 31명 규모는 대부분 무료 사용량 안에서 운영되지만, 결제 수단 등록이 필요하므로 학교·담당 선생님과 먼저 상의하세요. 예산 알림을 설정해 두는 것을 권장합니다.
+2. **요금제를 Blaze(종량제)로 변경**합니다. Cloud Functions 배포와 예약 실행(Cloud Scheduler)에 필요합니다. 31명 규모는 무료 사용량 안에서 운영되도록 설정되어 있습니다(아래 "비용 줄이기" 참고). **예산 알림을 꼭 설정하세요.**
 3. **Firestore Database**를 만듭니다. 위치는 `asia-northeast3 (서울)`을 권장합니다.
 4. **Authentication → 로그인 방법**에서 `Google`만 사용 설정합니다(이메일/비밀번호는 꺼 둡니다). 서버도 Google 계정이 아닌 가입 요청을 거부합니다.
+   로그인은 **학교 계정(@gclass.ice.go.kr)만** 허용됩니다. Google 로그인 창에 학교 도메인 힌트(`hd`)를 주고, 앱·서버 함수·보안 규칙이 각각 이메일 도메인과 인증 여부를 다시 확인합니다. 개인 Gmail로 로그인을 시도하면 바로 로그아웃되고 데이터에 접근할 수 없습니다. (도메인을 바꾸려면 `.env`의 `VITE_ALLOWED_EMAIL_DOMAIN`, `functions/.env.<프로젝트ID>`의 `ALLOWED_EMAIL_DOMAIN`, `firestore.rules`의 `allowedEmail()`을 함께 바꿉니다.)
 5. **Authentication → 설정 → 승인된 도메인**에 실제 접속 주소(예: `프로젝트ID.web.app`)를 추가합니다.
 6. **프로젝트 설정 → 일반 → 내 앱**에서 웹 앱을 추가하고 SDK 구성 값을 복사합니다.
 
 ### 2. 환경 변수
 
 ```bash
-cp .env.example .env                       # 웹 앱 구성 값 입력 (공개용 키)
-cp functions/.env.example functions/.env   # ADMIN_EMAILS 에 교사 이메일 입력
+cp .env.example .env                                  # 웹 앱 구성 값 입력 (공개용 키)
+cp functions/.env.example functions/.env.pospi-103    # ADMIN_EMAILS 에 교사 이메일 입력 (파일명 = .env.<프로젝트ID>)
 ```
 
 - `.env`에는 웹용 공개 구성 값만 넣습니다. **서비스 계정 키(비공개 키)는 절대 브라우저 코드나 `.env`에 넣지 마세요.** 서버 권한은 Cloud Functions 안에서만 사용됩니다.
-- `ADMIN_EMAILS`에 적힌 Google 계정으로 로그인하면 자동으로 관리자가 됩니다(초대 코드 없이 가입 가능).
+- `ADMIN_EMAILS`에 적힌 Google 계정으로 로그인하면 자동으로 관리자가 됩니다(초대 코드 없이 가입 가능). 예: `ADMIN_EMAILS=교사계정@gclass.ice.go.kr`
+- `functions/.env.*` 파일은 `.gitignore`에 포함되어 공개 저장소에 올라가지 않습니다.
 
 ### 3. 배포
 
@@ -60,7 +62,7 @@ cd functions && npm install && cd ..
 npm run deploy                # 빌드 → Hosting, Functions, Firestore 규칙·인덱스 배포
 ```
 
-배포 후 `marketTick` 함수가 **매분** 실행되며 Asia/Seoul 기준으로 다음을 처리합니다.
+배포 후 `marketTick` 함수가 **5분마다** 실행되며 Asia/Seoul 기준으로 다음을 처리합니다.
 
 | 시각 (KST) | 자동 처리 |
 |---|---|
@@ -69,7 +71,17 @@ npm run deploy                # 빌드 → Hosting, Functions, Firestore 규칙�
 | 매일 21:00 | 투표 마감 → 집계 → 선정 카드 실행 → 지표·주가 갱신 → 결과 피드 전파 |
 | 종료일 21:00 | 마지막 투표 처리 후 폐장, 최종 주가 확정 |
 
-시각은 관리자 페이지에서 바꿀 수 있고(스케줄러가 매분 설정을 읽음), 같은 날 작업은 문서 ID로 **중복 실행되지 않습니다**. 스케줄러가 없는 개발 환경에서는 관리자 페이지의 "수동 실행" 버튼을 사용합니다(서버에서 관리자 권한을 다시 검사).
+처리는 정해진 시각 뒤 최대 5분 안에 이루어집니다. 21:00 이후의 투표는 서버가 시각으로 거부하므로 처리가 몇 분 늦어도 결과는 같습니다. 시각은 관리자 페이지에서 바꿀 수 있고(스케줄러가 실행마다 설정을 읽음), 같은 날 작업은 문서 ID로 **중복 실행되지 않습니다**. 스케줄러가 없는 개발 환경에서는 관리자 페이지의 "수동 실행" 버튼을 사용합니다(서버에서 관리자 권한을 다시 검사).
+
+### 비용 줄이기 (예산 1,000원 목표)
+
+이 앱은 31명·7일 규모에서 무료 사용량 안에 들어가도록 설정되어 있습니다.
+
+- 함수: 평소 인스턴스 0개(대기 비용 없음), 최대 2개, 메모리 256MiB. 예약 실행은 5분 간격 1개 작업(한 달 약 8,600회, 할 일이 없으면 설정 문서 1건만 읽음). Cloud Scheduler는 결제 계정당 작업 3개까지 무료입니다.
+- Firestore: 가격 차트는 필요한 기간만 조회하고, 순위는 새 거래가 있을 때만 다시 계산합니다.
+- 배포 이미지(Artifact Registry): `firebase deploy` 중 "이미지 정리 정책(cleanup policy)" 설정을 물으면 **Yes**(기본 1일)를 선택하세요. 오래된 이미지 보관 비용이 생기지 않습니다.
+
+**예산 알림 설정(권장)**: [Google Cloud 콘솔 → 결제 → 예산 및 알림](https://console.cloud.google.com/billing/budgets)에서 프로젝트 `pospi-103`을 선택해 예산 1,000원, 알림 기준 50%·90%·100%로 만듭니다. 단, **예산은 알림만 보내고 결제를 자동으로 멈추지 않습니다.** 알림을 받으면 Firebase 콘솔에서 함수를 삭제하거나 요금제를 Spark로 되돌리면 과금이 멈춥니다.
 
 ### 4. 운영 순서 (교사용)
 
@@ -113,6 +125,7 @@ npm run deploy                # 빌드 → Hosting, Functions, Firestore 규칙�
 - **클라이언트는 Firestore에 아무것도 직접 쓰지 못합니다**(`firestore.rules`의 기본 규칙이 모든 쓰기를 거부). 잔액·보유 주식·주가·거래 기록·카드·투표·경영 결과는 모두 Cloud Functions가 검증 후 기록합니다.
 - 거래(`placeTrade`)는 하나의 **Firestore 트랜잭션** 안에서 명세의 12단계(인증 → 시장 개장 → 기업 확인 → 잔액·보유량 → 거래 횟수 → 가격·수수료 → 현금·주식 변경 → 거래 기록 → 주가 변동 → 새 주가 → 주가 기록 → 결과 반환)를 원자적으로 처리합니다. 같은 기업에 동시 주문이 오면 트랜잭션이 직렬화·재시도되어 잔액·물량·주가가 충돌하지 않습니다.
 - 공급량 불변식 `창업자 지분 + 투자자 보유 + 거래소 잔여 = 발행 주식`을 매 거래마다 서버에서 검사합니다.
+- 모든 서버 함수와 보안 규칙은 **인증된 학교 계정(@gclass.ice.go.kr)**인지 다시 확인합니다.
 - 관리자 권한은 **커스텀 클레임 + DB 역할을 모두 확인**합니다. 학생이 자기 역할을 바꿀 수 없습니다.
 - 초기 자금은 `ledger/grant_{uid}` 문서를 `create`로만 써서 중복 지급이 불가능합니다.
 - 이메일은 본인과 관리자만 읽을 수 있고, 다른 학생에게는 닉네임·총자산·수익률·순위만 공개됩니다.
@@ -179,4 +192,4 @@ npm run test:emulator    # Firebase 에뮬레이터 통합 테스트 (firebase-t
 13. 연결 끊김·재연결(`tests/realtime.test.js`) · 14. 경영 결과 중복 실행 방지
 그 외 초대 코드 검증, 초기 자금 중복 지급 방지, 관리자 권한, 보안 규칙(직접 쓰기·타인 정보 읽기 차단)
 
-로컬 에뮬레이터로 앱 전체를 실행하려면 `.env`에 `VITE_USE_EMULATORS=true`, 아무 `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID=demo-startup-exchange`를 넣고, `functions/.env.local`에 `ADMIN_EMAILS=admin@demo.local`을 넣은 뒤 `npm run emulators`, `npm run seed:emulator`, `npm run dev`를 차례로 실행합니다. 에뮬레이터의 Google 로그인 창에서 `student1@demo.local` 같은 이메일로 계정을 추가하면 예시 명단대로 창업팀이 배정됩니다. (통합 테스트는 에뮬레이터에서만 이메일 계정을 사용합니다.)
+로컬 에뮬레이터로 앱 전체를 실행하려면 `.env`에 `VITE_USE_EMULATORS=true`, 아무 `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_PROJECT_ID=demo-startup-exchange`를 넣고, `functions/.env.local`에 `ADMIN_EMAILS=admin@gclass.ice.go.kr`을 넣은 뒤 `npm run emulators`, `npm run seed:emulator`, `npm run dev`를 차례로 실행합니다. 에뮬레이터의 Google 로그인 창에서 `student1@gclass.ice.go.kr` 같은 이메일로 계정을 추가하면 예시 명단대로 창업팀이 배정됩니다. (통합 테스트는 에뮬레이터에서만 이메일 계정을 사용합니다.)

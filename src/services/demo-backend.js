@@ -262,7 +262,7 @@ function serverSetStatus(status, actor = 'system') {
   }
 }
 
-/** 데모의 '스케줄러' — 실제 서비스에서는 Cloud Scheduler가 매분 실행한다. */
+/** 데모의 '스케줄러' — 실제 서비스에서는 Cloud Scheduler가 5분마다 실행한다. */
 function runScheduler() {
   const s = S();
   const plan = planSchedule({ settings: s, now: new Date(), latestDay: s.currentDay });

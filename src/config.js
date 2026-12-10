@@ -10,6 +10,8 @@ export const firebaseConfig = {
 };
 
 export const functionsRegion = env.VITE_FIREBASE_FUNCTIONS_REGION || 'asia-northeast3';
+/** 로그인 허용 이메일 도메인(학교 Google Workspace). 'none'이면 제한 없음 */
+export const allowedEmailDomain = env.VITE_ALLOWED_EMAIL_DOMAIN === 'none' ? '' : (env.VITE_ALLOWED_EMAIL_DOMAIN || 'gclass.ice.go.kr').toLowerCase();
 export const useEmulators = env.VITE_USE_EMULATORS === 'true';
 
 const forceDemo = typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');

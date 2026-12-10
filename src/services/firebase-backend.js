@@ -13,7 +13,7 @@ import {
   query, where, orderBy, limit as qlimit, onSnapshot, getDoc, getDocs, Timestamp,
 } from 'firebase/firestore';
 import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions';
-import { firebaseConfig, functionsRegion, useEmulators } from '../config.js';
+import { firebaseConfig, functionsRegion, useEmulators, allowedEmailDomain } from '../config.js';
 
 let app; let auth; let db; let fns;
 let classroomId = null;
@@ -28,6 +28,13 @@ const callable = (name) => async (data) => {
     err.code = (e.code || '').replace('functions/', '');
     throw err;
   }
+};
+
+const emailAllowed = (email) => !allowedEmailDomain || String(email || '').toLowerCase().endsWith(`@${allowedEmailDomain}`);
+const domainError = () => {
+  const err = new Error(`학교 계정(@${allowedEmailDomain})으로만 로그인할 수 있습니다. 개인 Gmail 계정은 사용할 수 없습니다.`);
+  err.code = 'auth/domain-not-allowed';
+  return err;
 };
 
 const withId = (d) => ({ id: d.id, ...d.data() });
@@ -74,11 +81,13 @@ export const firebaseBackend = {
       connectFunctionsEmulator(fns, '127.0.0.1', 5001);
     }
     try { await getRedirectResult(auth); } catch (e) { console.warn(authError(e).message); }
+    if (auth.currentUser && !emailAllowed(auth.currentUser.email)) await fbSignOut(auth);
   },
 
   onAuth(cb) {
     return onAuthStateChanged(auth, async (user) => {
       if (!user) { classroomId = null; isAdmin = false; cb(null); return; }
+      if (!emailAllowed(user.email)) { await fbSignOut(auth); return; }
       try { await refreshClaims(user); } catch { /* 오프라인 */ }
       cb({ uid: user.uid, email: user.email, provider: 'google', displayName: user.displayName });
     });
@@ -88,9 +97,11 @@ export const firebaseBackend = {
     try {
       await applyPersistence(remember);
       const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
+      // hd: Google 계정 선택 화면에서 학교 도메인 계정만 보이도록 하는 힌트(최종 확인은 아래·서버 함수·보안 규칙에서)
+      provider.setCustomParameters({ prompt: 'select_account', ...(allowedEmailDomain ? { hd: allowedEmailDomain } : {}) });
       try {
-        await signInWithPopup(auth, provider);
+        const cred = await signInWithPopup(auth, provider);
+        if (!emailAllowed(cred.user.email)) { await fbSignOut(auth); throw domainError(); }
       } catch (e) {
         // 팝업이 차단되는 환경(일부 모바일 인앱 브라우저)에서는 리디렉션 방식으로 전환
         if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') {
@@ -99,7 +110,7 @@ export const firebaseBackend = {
         }
         throw e;
       }
-    } catch (e) { throw authError(e); }
+    } catch (e) { throw e.code === 'auth/domain-not-allowed' ? e : authError(e); }
   },
 
   async completeProfile({ nickname, inviteCode }) {
