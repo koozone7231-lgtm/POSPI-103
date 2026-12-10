@@ -65,4 +65,7 @@ export function stopRealtime() {
 export const companyById = (id) => store.companies.find((c) => c.id === id);
 export const isFounderOf = (companyId) => !!store.user && !!companyById(companyId)?.founderUids?.includes(store.user.uid);
 export const isAdmin = () => store.profile?.role === 'admin';
+/** 학급 참여자(학생, 또는 학급에 참여한 관리자): 거래·순위·자산 표시 대상 */
+export const isParticipantProfile = (p) => !!p && (p.role !== 'admin' || !!p.classroomId);
+export const isParticipant = () => isParticipantProfile(store.profile);
 export const myCompany = () => (store.user ? store.companies.find((c) => c.founderUids?.includes(store.user.uid)) || null : null);

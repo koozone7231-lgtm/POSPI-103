@@ -29,7 +29,7 @@ export function renderHeader({ title, profile, settings, connected, mode }) {
       <h1 class="page-title">${esc(title)}</h1>
       <div class="topbar-status" id="topbar-status">${headerStatus({ settings, connected, mode })}</div>
       <div class="topbar-cash" id="topbar-cash">
-        ${profile && profile.role !== 'admin' ? `<span class="muted hide-sm">보유 현금</span><b>${money(profile.cash)}</b><small>원</small>` : ''}
+        ${profile && (profile.role !== 'admin' || profile.classroomId) ? `<span class="muted hide-sm">보유 현금</span><b>${money(profile.cash)}</b><small>원</small>` : ''}
       </div>
       ${themeToggle()}
     </header>`;

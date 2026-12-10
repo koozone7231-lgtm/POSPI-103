@@ -225,7 +225,8 @@ export const getLeaderboard = onCall(handle(async (req) => {
     stock[d.userId] = (stock[d.userId] || 0) + d.quantity * (price[d.companyId] || 0);
   });
   const rows = profiles.docs
-    .filter((p) => p.data().role !== 'admin' && !p.data().suspended)
+    // 학급 참여자 전원(학급에 참여한 관리자 포함). 학급 미참여 관리자는 classroomId 가 없어 애초에 조회되지 않는다
+    .filter((p) => !p.data().suspended)
     .map((p) => {
       const d = p.data();
       const total = round2(d.cash + (stock[p.id] || 0));

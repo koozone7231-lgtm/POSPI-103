@@ -64,7 +64,7 @@ function seed() {
   const today = kstParts().date;
   const s = { ...DEFAULT_SETTINGS, status: 'open', startDate: addDays(today, -2), endDate: addDays(today, 4), currentDay: null };
   state = {
-    version: 2, settings: s,
+    version: 3, settings: s,
     cards: DEFAULT_CARDS.map((c) => ({ ...c, isActive: true })),
     classrooms: { demo: { id: 'demo', name: '데모 학급 (예시 데이터)', inviteCode: DEMO_INVITE, isActive: true, isDemo: true, createdAt: now() } },
     users: {}, profiles: {}, companies: {}, holdings: {}, trades: [], ticks: [], ledger: [],
@@ -73,7 +73,7 @@ function seed() {
   const mkUser = (uid, email, nickname, role = 'student') => {
     state.users[uid] = { uid, email, provider: 'google' };
     state.profiles[uid] = {
-      id: uid, nickname, email, role, classroomId: 'demo', isDemo: true,
+      id: uid, nickname, email, role, classroomId: role === 'admin' ? null : 'demo', isDemo: role !== 'admin',
       cash: role === 'admin' ? 0 : s.initialCash, initialCash: role === 'admin' ? 0 : s.initialCash,
       realizedPnl: 0, suspended: false, tradeCount: null, companyId: null, createdAt: now() - 3 * 86400000,
     };
@@ -310,7 +310,7 @@ export const demoBackend = {
 
   async init() {
     state = load();
-    if (!state || state.version !== 2) seed();
+    if (!state || state.version !== 3) seed();
     runScheduler();
     setInterval(runScheduler, 30000);
     currentUid = readSession();
@@ -448,7 +448,7 @@ export const demoBackend = {
     const me = state.profiles[requireUid()];
     const cls = me.classroomId;
     const rows = Object.values(state.profiles)
-      .filter((p) => p.classroomId === cls && p.role !== 'admin' && !p.suspended)
+      .filter((p) => cls && p.classroomId === cls && !p.suspended)
       .map((p) => {
         const stock = Object.values(state.holdings).filter((h) => h.userId === p.id).reduce((s, h) => s + h.quantity * (state.companies[h.companyId]?.currentPrice || 0), 0);
         const total = round2(p.cash + stock);
@@ -514,6 +514,18 @@ function setFounders(companyId, uids, actor) {
 function adminAction(actor, action, p) {
   const s = S();
   switch (action) {
+    case 'joinClassroom': {
+      const me = state.profiles[actor];
+      const cls = state.classrooms[p.classroomId];
+      if (!cls) throw err('not-found', '학급이 없습니다.');
+      if (me.classroomId === cls.id) return { ok: true };
+      if (me.classroomId) throw err('failed-precondition', '이미 다른 학급에 참여 중입니다.');
+      const granted = state.ledger.some((l) => l.id === `grant_${actor}`);
+      Object.assign(me, { classroomId: cls.id, isDemo: !!cls.isDemo, ...(granted ? {} : { cash: s.initialCash, initialCash: s.initialCash }) });
+      if (!granted) state.ledger.push({ id: `grant_${actor}`, userId: actor, delta: s.initialCash, balanceAfter: s.initialCash, reason: 'initial_grant', createdAt: now() });
+      adminLog(actor, 'join_classroom', p);
+      return { ok: true, classroomId: cls.id };
+    }
     case 'createClassroom': {
       const id = nid('cls');
       const code = Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -611,9 +623,10 @@ function adminAction(actor, action, p) {
         state.ticks.push({ companyId: c.id, price: c.initialPrice, reason: 'init', t: now() });
       }
       for (const pr of Object.values(state.profiles)) {
-        const cash = pr.role === 'admin' ? 0 : s.initialCash;
+        const participant = pr.role !== 'admin' || !!pr.classroomId;
+        const cash = participant ? s.initialCash : 0;
         Object.assign(pr, { cash, initialCash: cash, realizedPnl: 0, tradeCount: null });
-        if (pr.role !== 'admin') state.ledger.push({ id: `grant_${pr.id}`, userId: pr.id, delta: cash, balanceAfter: cash, reason: 'initial_grant', createdAt: now() });
+        if (participant) state.ledger.push({ id: `grant_${pr.id}`, userId: pr.id, delta: cash, balanceAfter: cash, reason: 'initial_grant', createdAt: now() });
       }
       Object.assign(state.settings, { status: 'preparing', currentDay: null, votingPaused: false });
       adminLog(actor, 'reset_market');

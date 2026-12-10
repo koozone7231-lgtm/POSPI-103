@@ -154,9 +154,11 @@ async function resetMarket(confirm, actor) {
   const profiles = await db.collection('profiles').get();
   for (const p of profiles.docs) {
     const d = p.data();
-    const cash = d.role === 'admin' ? 0 : s.initialCash;
+    // 학급에 참여하지 않은 관리자만 0원, 학급에 참여한 관리자는 학생과 같이 초기 자금
+    const participant = d.role !== 'admin' || !!d.classroomId;
+    const cash = participant ? s.initialCash : 0;
     await p.ref.update({ cash, initialCash: cash, realizedPnl: 0, tradeCount: null });
-    if (d.role !== 'admin') {
+    if (participant) {
       await refs.grant(p.id).set({ userId: p.id, delta: cash, balanceAfter: cash, reason: 'initial_grant', classroomId: d.classroomId, createdAt: ts() });
     }
   }
@@ -206,11 +208,42 @@ async function importRoster({ classroomId, rows }, actor) {
   return { createdCompanies, rosterCount, assigned: assign.length - errors.length, errors };
 }
 
+/**
+ * 관리자(교사)도 학급 참여자로 등록: 초기 자금 1회 지급, 거래·순위·창업팀 참여 가능. 관리자 권한은 유지.
+ * 한 번 참여하면 다른 학급으로 옮길 수 없다(자산이 섞이지 않도록).
+ */
+async function joinClassroom(uid, classroomId) {
+  const cref = refs.classroom(classroomId);
+  const profile = await db.runTransaction(async (tx) => {
+    const [psnap, csnap, gsnap] = await Promise.all([tx.get(refs.profile(uid)), tx.get(cref), tx.get(refs.grant(uid))]);
+    if (!csnap.exists) throw new MarketError('not-found', '학급이 없습니다.');
+    const p = psnap.data();
+    if (p.classroomId === classroomId) return p;
+    if (p.classroomId) throw new MarketError('failed-precondition', '이미 다른 학급에 참여 중입니다.');
+    const s = await getSettings(tx);
+    const cls = csnap.data();
+    // 이미 지급 기록이 있으면(예: 초기화 전 참여) 다시 지급하지 않는다
+    const cash = gsnap.exists ? p.cash : s.initialCash;
+    const patch = { classroomId, isDemo: !!cls.isDemo, cash, initialCash: gsnap.exists ? p.initialCash : s.initialCash };
+    tx.update(refs.profile(uid), patch);
+    tx.set(refs.publicProfile(uid), { nickname: p.nickname, classroomId, isDemo: !!cls.isDemo, role: p.role, companyId: p.companyId ?? null }, { merge: true });
+    if (!gsnap.exists) {
+      tx.create(refs.grant(uid), { userId: uid, delta: cash, balanceAfter: cash, reason: 'initial_grant', classroomId, createdAt: ts() });
+    }
+    tx.set(db.doc(`classrooms/${classroomId}/members/${uid}`), { uid, joinedAt: ts() });
+    return { ...p, ...patch };
+  });
+  await auth.setCustomUserClaims(uid, { classroomId, admin: true });
+  await addAdminLog(null, uid, 'join_classroom', { classroomId });
+  return { ok: true, classroomId, cash: profile.cash };
+}
+
 export async function adminAction(req) {
   const actor = await requireAdmin(req);
   await ensureBootstrap();
   const { action, ...p } = req.data || {};
   switch (action) {
+    case 'joinClassroom': return joinClassroom(actor, str(p.classroomId, 64));
     case 'createClassroom': {
       const name = str(p.name, 60);
       if (!name) throw new MarketError('invalid-argument', '학급 이름을 입력하세요.');

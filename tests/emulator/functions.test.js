@@ -202,6 +202,29 @@ test('시나리오 10·11: 최대 사용 카드·자금 부족 카드 제외', a
   assert.equal((await db.doc(`actions/${ctx.A}_${ctx.day2}`).get()).data().status, 'skipped_funds');
 });
 
+test('관리자도 학급 참여자로 등록: 초기 자금 1회, 거래, 순위 포함, 다른 학급 이동 불가', async () => {
+  const admin = ctx.admin;
+  assert.equal(await codeOf(call(ctx.s[0], 'admin', { action: 'joinClassroom', classroomId: ctx.classroomId })), 'permission-denied');
+  const r = await call(admin, 'admin', { action: 'joinClassroom', classroomId: ctx.classroomId });
+  assert.equal(r.cash, 100000);
+  const p = await profile(admin.uid);
+  assert.equal(p.role, 'admin');
+  assert.equal(p.classroomId, ctx.classroomId);
+  assert.equal(p.cash, 100000);
+  // 다시 눌러도 초기 자금은 한 번만
+  await call(admin, 'admin', { action: 'joinClassroom', classroomId: ctx.classroomId });
+  assert.equal((await profile(admin.uid)).cash, 100000);
+  assert.equal((await db.collection('ledger').where('userId', '==', admin.uid).where('reason', '==', 'initial_grant').get()).size, 1);
+  const other = await call(admin, 'admin', { action: 'createClassroom', name: '다른 반' });
+  assert.equal(await codeOf(call(admin, 'admin', { action: 'joinClassroom', classroomId: other.id })), 'failed-precondition');
+  // 학생처럼 거래 가능, 관리자 권한 유지
+  await call(admin, 'placeTrade', { companyId: ctx.B, side: 'buy', quantity: 1 });
+  assert.ok((await profile(admin.uid)).cash < 100000);
+  const lb = await call(admin, 'getLeaderboard', {});
+  assert.ok(lb.rows.some((x) => x.uid === admin.uid));
+  assert.equal((await call(admin, 'admin', { action: 'postNotice', message: '참여 후에도 관리자' })).ok, true);
+});
+
 test('시나리오 12: 폐장 후 거래 거부', async () => {
   await call(ctx.admin, 'admin', { action: 'setMarketStatus', status: 'closed' });
   assert.equal(await codeOf(call(ctx.s[7], 'placeTrade', { companyId: ctx.B, side: 'buy', quantity: 1 })), 'failed-precondition');

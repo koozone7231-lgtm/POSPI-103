@@ -38,6 +38,7 @@ export function rethemeCharts() {
   Object.values(Chart.instances).forEach((c) => {
     const ds = c.data.datasets[0];
     if (!ds) return;
+    if (c.data.datasets.length > 1 || ds._up === undefined) { themeOptions(c, pal); c.update('none'); return; }
     const color = ds._up === false ? pal.down : pal.up;
     ds.borderColor = color;
     if (ds.fill) ds.backgroundColor = fillGradient(c.canvas, color);
@@ -140,6 +141,51 @@ export function drawSparkline(canvas, values, up) {
       responsive: true, maintainAspectRatio: false, animation: false, parsing: false, events: [],
       plugins: { legend: { display: false }, tooltip: { enabled: false } },
       scales: { x: { type: 'linear', display: false }, y: { display: false } },
+    },
+  });
+}
+
+/**
+ * 여러 기업 비교 차트(하루 시작가 대비 등락률 %)
+ * @param series [{ label, color, points: [{t, price}], base }]
+ */
+export function drawCompareChart(canvas, series) {
+  const pal = palette();
+  const datasets = series.map((s) => ({
+    label: s.label,
+    data: s.points.map((p) => ({ x: p.t, y: s.base ? ((p.price - s.base) / s.base) * 100 : 0 })),
+    borderColor: s.color, backgroundColor: s.color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.15,
+  }));
+  const xs = datasets.flatMap((d) => d.data.map((p) => p.x));
+  const spanMs = xs.length ? Math.max(...xs) - Math.min(...xs) : 0;
+  const tickCb = (v) => (spanMs > 86400000 ? tfmt : hfmt).format(new Date(v));
+  const existing = Chart.getChart(canvas);
+  if (existing) {
+    existing.data.datasets = datasets;
+    existing.options.scales.x.ticks.callback = tickCb;
+    existing.update('none');
+    return existing;
+  }
+  return new Chart(canvas, {
+    type: 'line',
+    data: { datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
+      interaction: { mode: 'nearest', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: pal.panel, borderColor: pal.line, borderWidth: 1, titleColor: pal.text2, bodyColor: pal.text,
+          callbacks: {
+            title: (items) => tfmt.format(new Date(items[0].parsed.x)),
+            label: (item) => ` ${item.dataset.label} ${item.parsed.y >= 0 ? '+' : ''}${item.parsed.y.toFixed(2)}%`,
+          },
+        },
+      },
+      scales: {
+        x: { type: 'linear', grid: { color: pal.grid }, ticks: { color: pal.tick, maxTicksLimit: 6, callback: tickCb } },
+        y: { position: 'right', grid: { color: pal.grid }, ticks: { color: pal.tick, callback: (v) => `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%` } },
+      },
     },
   });
 }

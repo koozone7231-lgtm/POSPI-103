@@ -199,6 +199,7 @@ export default {
               <div class="class-row ${c.id === classroomId ? 'active' : ''}" data-class="${c.id}">
                 <div><b>${esc(c.name)}</b>${c.isDemo ? ' <span class="pill pill-muted">예시 데이터</span>' : ''}<br/><code class="invite ${c.isActive ? '' : 'off'}">${esc(c.inviteCode)}</code> <small class="muted">${c.isActive ? '사용 가능' : '비활성'}</small></div>
                 <div class="row-actions">
+                  ${store.profile?.classroomId === c.id ? `<span class="pill pill-accent">${icon('user')}내 학급</span>` : !store.profile?.classroomId ? `<button class="btn btn-sm btn-primary" data-join="${c.id}" data-name="${esc(c.name)}">${icon('user-plus')} 나도 참여</button>` : ''}
                   <button class="btn btn-sm btn-ghost" data-toggle="${c.id}" data-active="${c.isActive ? '0' : '1'}">${c.isActive ? '비활성화' : '활성화'}</button>
                   <button class="btn btn-sm btn-ghost" data-regen="${c.id}">${icon('refresh-cw')} 재발급</button>
                 </div>
@@ -233,6 +234,18 @@ export default {
         if (e.target.closest('button')) return;
         classroomId = r.dataset.class; members();
       }));
+      body.querySelectorAll('[data-join]').forEach((b) => b.onclick = async () => {
+        const ok = await confirmDialog({
+          title: '학급 참여',
+          message: `'${b.dataset.name}' 학급에 참여자로 등록합니다. 초기 자금을 받아 학생처럼 거래하고 순위에 표시되며, 창업팀에도 들어갈 수 있습니다. 관리자 권한은 그대로 유지됩니다. 한 번 참여하면 다른 학급으로 옮길 수 없습니다.`,
+          confirmText: '참여하기',
+        });
+        if (!ok) return;
+        run(b, async () => {
+          await api('joinClassroom', { classroomId: b.dataset.join });
+          setTimeout(() => location.reload(), 900); // 학급 권한이 담긴 로그인 정보를 새로 받기 위해 새로고침
+        }, '학급에 참여했습니다. 화면을 새로 불러옵니다.');
+      });
       body.querySelectorAll('[data-toggle]').forEach((b) => b.onclick = () => run(b, async () => { await api('setInviteActive', { classroomId: b.dataset.toggle, active: b.dataset.active === '1' }); members(); }, '초대 코드 상태를 변경했습니다.'));
       body.querySelectorAll('[data-regen]').forEach((b) => b.onclick = () => run(b, async () => { const r = await api('regenerateInvite', { classroomId: b.dataset.regen }); members(); return r; }, (r) => `새 초대 코드: ${r.inviteCode}`));
       body.querySelector('#a-class').onsubmit = (e) => {
@@ -318,7 +331,7 @@ export default {
 
     const founderForm = async (c) => {
       const profiles = await store.backend.adminList('profiles', { classroomId: c.classroomId });
-      const students = profiles.filter((p) => p.role !== 'admin');
+      const students = profiles; // 학급 참여자 전원(학급에 참여한 관리자 포함)
       openModal({
         title: `${c.name} 창업자 관리`,
         render: (mb, close) => {

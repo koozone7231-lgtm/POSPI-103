@@ -1,4 +1,4 @@
-import { store, on } from '../services/realtime.js';
+import { store, on, isParticipant } from '../services/realtime.js';
 import { icon, renderIcons } from '../components/icons.js';
 import { miniRow, logo } from '../components/stock-card.js';
 import { drawPriceChart, PERIODS, periodStart } from '../components/stock-chart.js';
@@ -40,7 +40,7 @@ export default {
       const avg = cs.length ? cs.reduce((a, c) => a + changeRate(c), 0) / cs.length : 0;
       const cap = cs.reduce((a, c) => a + marketCap(c), 0);
       const me = portfolioSummary({ profile: store.profile, holdings: store.holdings, companies: store.companies });
-      const admin = store.profile?.role === 'admin';
+      const admin = !isParticipant();
       el.querySelector('#d-stats').innerHTML = `
         <div class="stat"><small>${icon('gauge')} 시장 상태</small><b class="${st.cls}">${st.label}</b><span class="muted">${s?.currentDay ? `${s.currentDay.dayNumber}일차 · ${s.startDate || ''} ~ ${s.endDate || ''}` : '운영일 대기'}</span></div>
         <div class="stat"><small>${icon('building-2')} 상장 기업</small><b>${num(cs.length)}<em>개</em></b><span class="muted">거래 정지 ${cs.filter((c) => c.status === 'halted').length}개</span></div>
