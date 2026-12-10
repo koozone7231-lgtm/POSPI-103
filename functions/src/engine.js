@@ -40,6 +40,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   minPrice: 10,
   scoreCoef: 0.005,             // 기본주가 = 초기가 × [1 + coef × (종합점수 − 50)]
   maxCardUses: 2,
+  randomEnabled: false,         // 주가 무작위 변동 사용 여부(관리자 설정)
+  randomMaxPct: 1,              // 1회 최대 변동 폭(%) — 1이면 ±1% 안에서 무작위
+  randomIntervalMin: 10,        // 변동 간격(분). 예약 실행이 5분마다 돌므로 5분 단위로 맞춰진다
 });
 
 export const DEFAULT_CARDS = Object.freeze([
@@ -335,6 +338,29 @@ export function executeTrade({ settings, day, company, profile, holding, uid, si
     movement,
     remainingTrades: s.dailyTradeLimit - (tc + 1),
   };
+}
+
+// ───────────────────────── 무작위 주가 변동 ─────────────────────────
+
+/**
+ * 무작위 주가 변동(관리자가 켠 경우에만, 서버에서 실행)
+ * @param rand 0 이상 1 미만의 난수(서버: crypto)
+ * 변동률은 −최대폭 ~ +최대폭 사이에서 고르게 고르고, 일일 ±한도와 최저가를 그대로 적용한다.
+ */
+export function randomMove({ company, settings, rand }) {
+  const s = withDefaults(settings);
+  const max = Math.max(0, Number(s.randomMaxPct) || 0) / 100;
+  const rate = (rand * 2 - 1) * max;
+  const priceAfter = clampPrice(company.currentPrice * (1 + rate), company.dayOpenPrice || company.currentPrice, s);
+  return { rate, priceAfter };
+}
+
+/** 지금 무작위 변동을 실행할 때인지(마지막 실행 후 간격이 지났는지) */
+export function randomMoveDue({ settings, nowMs, lastMs }) {
+  const s = withDefaults(settings);
+  if (!s.randomEnabled || s.status !== 'open' || !s.currentDay || !(s.randomMaxPct > 0)) return false;
+  const interval = Math.max(5, Number(s.randomIntervalMin) || 10) * 60000;
+  return !lastMs || nowMs - lastMs >= interval - 60000; // 예약 실행 시각의 오차(최대 1분) 허용
 }
 
 // ───────────────────────── 경영 카드 ─────────────────────────

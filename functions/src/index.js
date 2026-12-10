@@ -9,7 +9,7 @@ import {
   db, auth, refs, FieldValue, REGION, handle, requireAuth, getSettings, addEvent, ensureBootstrap, str, isAdminEmail,
 } from './common.js';
 import { executeTrade, assertCanVote, MarketError, round2, kstParts } from './engine.js';
-import { runScheduler } from './market.js';
+import { runScheduler, runRandomMoves } from './market.js';
 import { adminAction } from './admin.js';
 
 // 비용 최소화: 인스턴스 최대 2개(한 인스턴스가 동시 요청 여러 개를 처리), 메모리 256MiB, 평소에는 0개(대기 비용 없음)
@@ -246,5 +246,7 @@ export const admin = onCall({ timeoutSeconds: 300 }, handle(adminAction));
 export const marketTick = onSchedule({ schedule: 'every 5 minutes', timeZone: 'Asia/Seoul', retryCount: 0, memory: '256MiB', maxInstances: 1 }, async () => {
   await ensureBootstrap();
   const done = await runScheduler(new Date());
+  const moved = await runRandomMoves(new Date());
+  if (moved) done.push(`random:${moved}`);
   if (done.length) console.log('scheduler', done.join(', '));
 });

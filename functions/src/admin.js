@@ -33,6 +33,9 @@ const SETTING_RULES = {
   minPrice: (v) => v > 0,
   scoreCoef: (v) => v >= 0 && v <= 0.1,
   maxCardUses: (v) => Number.isInteger(v) && v > 0 && v <= 7,
+  randomEnabled: (v) => typeof v === 'boolean',
+  randomMaxPct: (v) => v >= 0 && v <= 10,
+  randomIntervalMin: (v) => Number.isInteger(v) && v >= 5 && v <= 1440,
   voteCloseTime: (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v),
   dayOpenTime: (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v),
   marketCloseTime: (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v),
@@ -342,7 +345,8 @@ export async function adminAction(req) {
       const s = await getSettings();
       for (const [k, v] of Object.entries(p.patch || {})) {
         if (!(k in SETTING_RULES)) continue;
-        const val = typeof DEFAULT_SETTINGS[k] === 'number' ? Number(v) : (v === '' ? null : v);
+        const t = typeof DEFAULT_SETTINGS[k];
+        const val = t === 'number' ? Number(v) : t === 'boolean' ? (v === true || v === 'true') : (v === '' ? null : v);
         if (!SETTING_RULES[k](val)) throw new MarketError('invalid-argument', `설정 값이 올바르지 않습니다: ${k}`);
         if (STRUCTURE_KEYS.includes(k) && s.status !== 'preparing' && val !== s[k]) throw new MarketError('failed-precondition', '시장 개장 후에는 주식 구조(초기 주가·발행 주식·창업자 비율)를 바꿀 수 없습니다.');
         patch[k] = val;

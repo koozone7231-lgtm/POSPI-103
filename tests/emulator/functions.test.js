@@ -94,7 +94,11 @@ test('준비: 관리자·학급·학생·기업 생성 및 개장', async () => 
   await call(admin, 'admin', { action: 'setCompanyStatus', companyId: ctx.A, status: 'approved' });
   await call(admin, 'admin', { action: 'setCompanyStatus', companyId: ctx.B, status: 'approved' });
   const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-  await call(admin, 'admin', { action: 'updateSettings', patch: { startDate: today, endDate: '2099-12-31' } });
+  // 투표 마감 시각은 실행 시각과 상관없이 테스트 중 열려 있도록 '지금 + 1시간'(최대 23:59, KST)
+  const kstNow = new Date(Date.now() + 9 * 3600e3);
+  const mins = Math.min(23 * 60 + 59, kstNow.getUTCHours() * 60 + kstNow.getUTCMinutes() + 60);
+  const voteCloseTime = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+  await call(admin, 'admin', { action: 'updateSettings', patch: { startDate: today, endDate: '2099-12-31', voteCloseTime, marketCloseTime: '23:59' } });
   await call(admin, 'admin', { action: 'setMarketStatus', status: 'open' });
   const s = (await db.doc('settings/market').get()).data();
   assert.equal(s.status, 'open');
@@ -250,6 +254,29 @@ test('관리자 권한 부여·회수: 가입한 회원, 이메일 예약, 자�
   assert.equal(await codeOf(call(admin, 'admin', { action: 'setAdmin', uid: t.uid, admin: false })), 'failed-precondition');
   const logs = await db.collection('adminLogs').where('action', 'in', ['grant_admin', 'revoke_admin']).get();
   assert.ok(logs.size >= 3);
+});
+
+test('무작위 주가 변동: 관리자 설정, 간격 확인, 일일 한도 유지, 가격 기록', async () => {
+  assert.equal(await codeOf(call(ctx.admin, 'admin', { action: 'updateSettings', patch: { randomMaxPct: 50 } })), 'invalid-argument');
+  await call(ctx.admin, 'admin', { action: 'updateSettings', patch: { randomEnabled: true, randomMaxPct: 5, randomIntervalMin: 5 } });
+  const s = (await db.doc('settings/market').get()).data();
+  assert.equal(s.randomEnabled, true);
+  const { runRandomMoves } = await import('../../functions/src/market.js');
+  const before = { [ctx.A]: await company(ctx.A), [ctx.B]: await company(ctx.B) };
+  const moved = await runRandomMoves(new Date());
+  assert.ok(moved >= 0);
+  for (const id of [ctx.A, ctx.B]) {
+    const c = await company(id);
+    assert.ok(Math.abs(c.currentPrice - before[id].currentPrice) <= Math.ceil(before[id].currentPrice * 0.05) + 1);
+    assert.ok(c.currentPrice <= Math.round(c.dayOpenPrice * 1.1) && c.currentPrice >= Math.round(c.dayOpenPrice * 0.9));
+    assert.ok(Number.isInteger(c.currentPrice));
+  }
+  const ticks = await db.collection('ticks').where('reason', '==', 'random').get();
+  assert.equal(ticks.size, moved);
+  // 간격(5분)이 지나기 전에는 다시 실행되지 않는다
+  assert.equal(await runRandomMoves(new Date()), 0);
+  await call(ctx.admin, 'admin', { action: 'updateSettings', patch: { randomEnabled: false } });
+  assert.equal(await runRandomMoves(new Date(Date.now() + 3600e3)), 0);
 });
 
 test('시나리오 12: 폐장 후 거래 거부', async () => {

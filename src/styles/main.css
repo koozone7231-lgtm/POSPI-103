@@ -342,3 +342,6 @@ select.input { appearance: none; padding-right: 30px; background-image: linear-g
 .demo-account small { color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .auth-welcome { display: flex; flex-direction: column; gap: 8px; }
 .auth-welcome h2 { font-size: 22px; }
+
+.check.input-like { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); font-size: 13px; color: var(--text-2); }
+.check.input-like input { margin-top: 3px; }

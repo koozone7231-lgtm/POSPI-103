@@ -30,6 +30,9 @@ const SETTING_FIELDS = [
   ['minPrice', '최저 주가', 'number', 1],
   ['scoreCoef', '기본 주가 계수 (0.005)', 'number', 0.001],
   ['maxCardUses', '같은 카드 최대 실행 횟수', 'number', 1],
+  ['randomEnabled', '주가 무작위 변동 사용', 'checkbox'],
+  ['randomMaxPct', '무작위 변동 최대 폭 (%, 1 = ±1%)', 'number', 0.1],
+  ['randomIntervalMin', '무작위 변동 간격 (분, 5 이상)', 'number', 5],
   ['startDate', '시장 시작일', 'date'],
   ['endDate', '시장 종료일', 'date'],
   ['dayOpenTime', '운영일 시작 시각 (KST)', 'time'],
@@ -139,10 +142,13 @@ export default {
           <div class="card-head"><h3>${icon('settings')} 시장 설정</h3><span class="muted small">모든 시간은 Asia/Seoul 기준</span></div>
           ${locked ? `<div class="alert alert-info">${icon('info')}<div>시장이 개장된 이후에는 주식 구조(초기 주가·발행 주식·창업자 비율)를 바꿀 수 없습니다. 이미 등록된 기업에는 새 구조가 적용되지 않습니다.</div></div>` : ''}
           <form id="a-settings" class="settings-grid">
-            ${SETTING_FIELDS.map(([k, label, type, step, structure]) => `
+            ${SETTING_FIELDS.map(([k, label, type, step, structure]) => (type === 'checkbox' ? `
+              <label class="field"><span>${label}</span>
+                <span class="check input-like"><input type="checkbox" name="${k}" ${s[k] ? 'checked' : ''} /><span>${s[k] ? '켜짐' : '꺼짐'} — 개장 중에 정해진 간격마다 서버가 각 기업 주가를 ± 최대 폭 안에서 무작위로 바꿉니다(일일 ±한도·최저가 유지)</span></span>
+              </label>` : `
               <label class="field"><span>${label}</span>
                 <input class="input" name="${k}" type="${type}" ${step ? `step="${step}"` : ''} value="${esc(s[k] ?? '')}" ${structure && locked ? 'disabled' : ''} />
-              </label>`).join('')}
+              </label>`)).join('')}
             <div class="form-actions"><button class="btn btn-primary" type="submit">${icon('check')} 설정 저장</button></div>
           </form>
         </div>`;
@@ -151,6 +157,7 @@ export default {
         const fd = new FormData(e.target);
         const patch = {};
         for (const [k, , type] of SETTING_FIELDS) {
+          if (type === 'checkbox') { patch[k] = fd.has(k); continue; }
           if (!fd.has(k)) continue;
           const v = fd.get(k);
           patch[k] = type === 'number' ? Number(v) : (v || null);

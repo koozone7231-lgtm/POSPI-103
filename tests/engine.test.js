@@ -164,3 +164,26 @@ test('스케줄러 판단(Asia/Seoul)', () => {
   assert.equal(end.closeMarket, true);
   assert.deepEqual(kstParts(new Date('2026-12-10T15:30:00Z')), { date: '2026-12-11', time: '00:30' });
 });
+
+test('무작위 주가 변동: ±최대 폭 안, 일일 한도·최저가 유지, 간격·사용 여부 확인', async () => {
+  const { randomMove, randomMoveDue } = await import('../functions/src/engine.js');
+  const S2 = { ...S, randomEnabled: true, randomMaxPct: 2, randomIntervalMin: 10, status: 'open', currentDay: { id: '2026-12-10' } };
+  const c = { currentPrice: 10000, dayOpenPrice: 10000 };
+  assert.equal(randomMove({ company: c, settings: S2, rand: 0.5 }).priceAfter, 10000);
+  assert.equal(randomMove({ company: c, settings: S2, rand: 0 }).priceAfter, 9800);
+  assert.equal(randomMove({ company: c, settings: S2, rand: 0.999999 }).priceAfter, 10200);
+  for (let i = 0; i < 200; i += 1) {
+    const p = randomMove({ company: c, settings: S2, rand: Math.random() }).priceAfter;
+    assert.ok(p >= 9800 && p <= 10200);
+  }
+  // 일일 상한(+10%)에 붙어 있으면 더 오르지 않는다
+  assert.equal(randomMove({ company: { currentPrice: 11000, dayOpenPrice: 10000 }, settings: S2, rand: 0.99 }).priceAfter, 11000);
+  // 최저가
+  assert.equal(randomMove({ company: { currentPrice: 10, dayOpenPrice: 10 }, settings: { ...S2, randomMaxPct: 10 }, rand: 0 }).priceAfter, 10);
+  const now = Date.UTC(2026, 11, 10, 3, 0);
+  assert.equal(randomMoveDue({ settings: S2, nowMs: now, lastMs: 0 }), true);
+  assert.equal(randomMoveDue({ settings: S2, nowMs: now, lastMs: now - 5 * 60000 }), false);
+  assert.equal(randomMoveDue({ settings: S2, nowMs: now, lastMs: now - 10 * 60000 }), true);
+  assert.equal(randomMoveDue({ settings: { ...S2, randomEnabled: false }, nowMs: now, lastMs: 0 }), false);
+  assert.equal(randomMoveDue({ settings: { ...S2, status: 'paused' }, nowMs: now, lastMs: 0 }), false);
+});

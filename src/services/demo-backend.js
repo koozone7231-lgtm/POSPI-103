@@ -7,7 +7,7 @@
 import {
   DEFAULT_SETTINGS, DEFAULT_CARDS, MarketError, executeTrade, assertCanVote, pickOffers, tallyVotes, decideWinner,
   applyCard, newCompany, splitFounderShares, validateCompanyInput, planSchedule, kstParts, addDays, dayNumber,
-  withDefaults, round2, defaultMetrics, compositeScore, METRIC_LABELS, METRICS,
+  withDefaults, round2, defaultMetrics, compositeScore, METRIC_LABELS, METRICS, randomMove, randomMoveDue,
 } from '../../functions/src/engine.js';
 
 const KEY = 'sx-demo-v1';
@@ -269,6 +269,23 @@ function runScheduler() {
   let changed = false;
   if (plan.closeVoteDay) { serverCloseVoting(plan.closeVoteDay); changed = true; }
   if (plan.closeMarket) { serverSetStatus('closed'); changed = true; } else if (plan.openMarket) { serverSetStatus('open'); changed = true; } else if (plan.openDay) { serverOpenDay(plan.openDay); changed = true; }
+  // 무작위 주가 변동(관리자 설정, 실제 서비스에서는 서버 예약 실행이 처리)
+  const s2 = S();
+  if (randomMoveDue({ settings: s2, nowMs: now(), lastMs: s2.lastRandomAt || 0 })) {
+    state.settings.lastRandomAt = now();
+    const rnd = new Uint32Array(1);
+    for (const c of Object.values(state.companies)) {
+      if (c.status !== 'approved') continue;
+      crypto.getRandomValues(rnd);
+      const { priceAfter } = randomMove({ company: c, settings: s2, rand: rnd[0] / 0x100000000 });
+      if (priceAfter === c.currentPrice) continue;
+      c.currentPrice = priceAfter;
+      state.ticks.push({ companyId: c.id, price: priceAfter, reason: 'random', t: now() });
+      const st = state.dailyStats[`${c.id}_${s2.currentDay.id}`];
+      if (st) Object.assign(st, { closePrice: priceAfter, highPrice: Math.max(st.highPrice, priceAfter), lowPrice: Math.min(st.lowPrice, priceAfter) });
+    }
+    changed = true;
+  }
   if (changed) commit();
 }
 
@@ -593,6 +610,7 @@ function adminAction(actor, action, p) {
       const patch = { ...p.patch };
       for (const k of Object.keys(patch)) {
         if (!(k in DEFAULT_SETTINGS) || k === 'status') { delete patch[k]; continue; }
+        if (typeof DEFAULT_SETTINGS[k] === 'boolean') { patch[k] = patch[k] === true || patch[k] === 'true'; continue; }
         if (typeof DEFAULT_SETTINGS[k] === 'number') {
           patch[k] = Number(patch[k]);
           if (!Number.isFinite(patch[k]) || patch[k] < 0) throw err('invalid-argument', `설정 값이 올바르지 않습니다: ${k}`);
